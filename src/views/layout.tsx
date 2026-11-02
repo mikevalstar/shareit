@@ -76,6 +76,11 @@ const BODY_BASE =
 const GRAIN =
   "pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(1100px_700px_at_90%_-10%,hsl(215_65%_50%/0.06),transparent_60%),radial-gradient(900px_600px_at_-10%_110%,hsl(35_80%_50%/0.05),transparent_55%)]";
 
+/* Cloudflare caches /static for hours; a content hash in the URL makes each deploy's CSS a new
+   URL. Read once at startup — the deploy builds the CSS before restarting. */
+const cssFile = Bun.file(new URL("../../public/app.css", import.meta.url));
+const CSS_HREF = `/static/app.css?v=${(await cssFile.exists()) ? Bun.hash(await cssFile.arrayBuffer()).toString(36) : "dev"}`;
+
 /* Link-preview tags. Slack reads og:* and shows twitter:label/data pairs as extra fields. */
 export type OgMeta = {
   title: string;
@@ -125,7 +130,7 @@ export const Layout: FC<
         rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=Datatype&display=optional"
       />
-      <link rel="stylesheet" href="/static/app.css" />
+      <link rel="stylesheet" href={CSS_HREF} />
     </head>
     <body
       class={`${BODY_BASE}${authed ? " pt-16" : ""}`}
