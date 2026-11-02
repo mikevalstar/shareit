@@ -3,6 +3,7 @@ import { serveStatic } from "hono/bun";
 import { createSession, destroySession, isAuthed, verifyPassword } from "./lib/auth";
 import { siteUrl } from "./lib/config";
 import { admin } from "./routes/admin";
+import { albumApi, albumPublic, albumsAdmin } from "./routes/albums";
 import { filePublic, filesAdmin } from "./routes/files";
 import { inboxAdmin, inboxPublic } from "./routes/inbox";
 import { planApi, planPublic, plansAdmin } from "./routes/plans";
@@ -47,14 +48,17 @@ app.route("/admin", snippetsAdmin);
 app.route("/admin", inboxAdmin);
 app.route("/admin", plansAdmin);
 app.route("/admin", pollsAdmin);
+app.route("/admin", albumsAdmin);
 
 app.route("/api", planApi);
 app.route("/api", pollApi);
+app.route("/api", albumApi);
 
 app.route("/", filePublic);
 app.route("/", snippetPublic);
 app.route("/", planPublic);
 app.route("/", pollPublic);
+app.route("/", albumPublic);
 app.route("/", inboxPublic); // before shortlinkPublic — owns /inbox
 app.route("/", shortlinkPublic); // last: catches /:slug
 

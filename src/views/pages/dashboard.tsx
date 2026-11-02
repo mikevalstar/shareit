@@ -41,6 +41,7 @@ export const Dashboard: FC<{
     snippets: number;
     plans: number;
     polls: number;
+    albums: number;
     events: number;
   };
   trend: { thisWeek: number; lastWeek: number };
@@ -73,6 +74,9 @@ export const Dashboard: FC<{
             <a class="ghost" href="/admin/new/poll">
               <PlusIcon /> Poll
             </a>
+            <a class="ghost" href="/admin/new/album">
+              <PlusIcon /> Album
+            </a>
             <a class="ghost" href="/admin/plans">
               Plans
             </a>
@@ -100,6 +104,10 @@ export const Dashboard: FC<{
               <div class={SIDE_CELL}>
                 <div class={SIDE_LABEL}>Polls</div>
                 <div class={SIDE_VALUE}>{stats.polls}</div>
+              </div>
+              <div class={SIDE_CELL}>
+                <div class={SIDE_LABEL}>Albums</div>
+                <div class={SIDE_VALUE}>{stats.albums}</div>
               </div>
             </div>
             <div>
@@ -131,7 +139,7 @@ export const Dashboard: FC<{
         <FilterRow
           basePath="/admin"
           q={meta.q}
-          placeholder="Search links, files, snippets, plans, polls…"
+          placeholder="Search links, files, snippets, plans, polls, albums…"
           total={meta.total}
           noun="item"
         />
@@ -204,5 +212,6 @@ function prefixFor(kind: string): string {
   if (kind === "file") return "/f/";
   if (kind === "plan") return "/p/";
   if (kind === "poll") return "/poll/";
+  if (kind === "album") return "/a/";
   return "/s/";
 }

@@ -1,3 +1,7 @@
+export { AlbumForm, type AlbumFormValues } from "./album-form";
+export { type AdminPhoto, AdminPhotoTile, AlbumManage } from "./album-manage";
+export { AlbumView, type GridPhoto } from "./album-view";
+export { type AlbumRow, Albums } from "./albums";
 export { Dashboard } from "./dashboard";
 export { type FileRow, Files } from "./files";
 export { Home } from "./home";
@@ -6,6 +10,7 @@ export { InboxSend } from "./inbox-send";
 export { type LinkRow, Links } from "./links";
 export { Login } from "./login";
 export { NewSnippet } from "./new-snippet";
+export { PhotoView } from "./photo-view";
 export { type PlanRow, Plans } from "./plans";
 export { PollForm, type PollFormValues } from "./poll-form";
 export { PollResults } from "./poll-results";

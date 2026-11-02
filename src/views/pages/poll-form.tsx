@@ -1,6 +1,6 @@
 import type { FC } from "hono/jsx";
 import { cls } from "@/components/cls";
-import { FormPage, Submit } from "@/components/form-page";
+import { FormError, FormPage, Submit } from "@/components/form-page";
 import { Help } from "@/components/help";
 import { IconButton } from "@/components/icon-button";
 import { XIcon } from "@/components/icons";
@@ -63,14 +63,7 @@ export const PollForm: FC<{ values: PollFormValues; error?: string }> = ({ value
         action={editing ? `/admin/polls/${v.id}` : "/admin/new/poll"}
         class="space-y-5"
       >
-        {error && (
-          <p
-            role="alert"
-            class="rounded-lg bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] px-4 py-2.5 text-sm text-(--color-danger)"
-          >
-            {error}
-          </p>
-        )}
+        {error && <FormError>{error}</FormError>}
         <div>
           <Label for="title">Question</Label>
           <Input

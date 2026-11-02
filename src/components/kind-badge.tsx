@@ -3,6 +3,7 @@ import {
   Code as LCode,
   File as LFile,
   FileText as LFileText,
+  Images as LImages,
   Inbox as LInbox,
   Link as LLink,
   Vote as LVote,
@@ -16,6 +17,7 @@ const KIND_BG: Record<string, string> = {
   inbox: "bg-(--color-text)",
   plan: "bg-(--color-accent-teal)",
   poll: "bg-(--color-accent-rose)",
+  album: "bg-(--color-success)",
 };
 
 export const KindBadge: FC<{ kind: string; size?: number }> = ({ kind, size = 14 }) => {
@@ -30,7 +32,9 @@ export const KindBadge: FC<{ kind: string; size?: number }> = ({ kind, size = 14
             ? LFileText
             : kind === "poll"
               ? LVote
-              : LLink;
+              : kind === "album"
+                ? LImages
+                : LLink;
   return (
     <span
       class={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white ${KIND_BG[kind] ?? KIND_BG.shortlink}`}

@@ -46,3 +46,12 @@ export const Field: FC<{
 export const Submit: FC<{ children?: string }> = ({ children }) => (
   <Button type="submit">{children ?? "Create"}</Button>
 );
+
+export const FormError: FC<{ children: string }> = ({ children }) => (
+  <p
+    role="alert"
+    class="rounded-lg bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] px-4 py-2.5 text-sm text-(--color-danger)"
+  >
+    {children}
+  </p>
+);

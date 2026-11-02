@@ -1,12 +1,13 @@
 # shareit
 
 > shareit ({{SITE_URL}}) is a personal sharing server. With its share key, an agent can publish HTML
-> plans (living documents updated in place) and run polls (single- or multi-choice, live results).
+> plans (living documents updated in place), run polls (single- or multi-choice, live results), and
+> publish photo albums (a browsable grid with full-size views and original downloads).
 
 All API requests go to `{{SITE_URL}}/api/...` and need the share key in the `X-Share-Key` header. The
 owner gives you the key; it is shown on `{{SITE_URL}}/admin/plans`. Never put the key in a plan, a
 poll, or any URL. Errors are JSON `{ "error": "..." }`: `400` bad input, `401` bad key, `404` not
-found, `409` slug taken, `413` too large.
+found, `409` slug taken, `413` too large, `415` unsupported image format.
 
 ## Plans
 
@@ -110,9 +111,89 @@ curl --fail-with-body -X PATCH \
   {{SITE_URL}}/api/polls/november-event
 ```
 
+## Albums
+
+An album is served at `{{SITE_URL}}/a/<slug>`; share that URL. Every photo also has its own page,
+`{{SITE_URL}}/a/<slug>/<photoId>`, for sharing a single picture. Visitors can download each original
+or the whole album as a zip. Originals are kept exactly as uploaded, EXIF and GPS included, and the
+photo page shows the camera details.
+
+Fields (JSON):
+
+- `title` (string, required).
+- `description` (string or null) — Markdown or HTML shown above the grid.
+- `slug` (string) — custom URL part, letters/numbers/`-`/`_`, max 40. Random if omitted.
+- `expiresAt` (ISO 8601 with offset, or null) — after this the album is gone publicly. `null` = never.
+
+Create — response is `201` with the album (no photos yet):
+
+```bash
+curl --fail-with-body -X POST \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "title": "Fall colours, Oct 17", "slug": "fall-2026" }' \
+  {{SITE_URL}}/api/albums
+```
+
+Upload photos — **one photo per request**, multipart field `file`. Each request must stay under
+100 MB. JPEG, PNG, WebP, AVIF, and TIFF work; RAW files (NEF, CR3, ARW, DNG…) are rejected with `415`.
+Each upload takes about a second while the server makes the viewing sizes; run a few at a time
+(3–4 in parallel is fine), not hundreds at once. Response is `201` with the photo.
+
+```bash
+for f in ~/Pictures/export/*.jpg; do
+  curl --fail-with-body -sS -X POST \
+    -H "X-Share-Key: $SHAREIT_KEY" \
+    -F "file=@$f" \
+    {{SITE_URL}}/api/albums/fall-2026/photos
+done
+```
+
+Album response shape (create, read, and update all return this):
+
+```json
+{
+  "id": "…",
+  "slug": "fall-2026",
+  "title": "Fall colours, Oct 17",
+  "description": null,
+  "expiresAt": null,
+  "manualOrder": false,
+  "url": "{{SITE_URL}}/a/fall-2026",
+  "apiUrl": "{{SITE_URL}}/api/albums/fall-2026",
+  "uploadUrl": "{{SITE_URL}}/api/albums/fall-2026/photos",
+  "createdAt": "2026-10-21T14:03:00.000Z",
+  "photos": [
+    {
+      "id": "ph1…",
+      "filename": "DSC_4358.jpg",
+      "width": 6048,
+      "height": 4032,
+      "size": 12589510,
+      "takenAt": "2026-10-17T15:11:36.000Z",
+      "url": "{{SITE_URL}}/a/fall-2026/ph1…",
+      "originalUrl": "{{SITE_URL}}/a/fall-2026/ph1…/original"
+    }
+  ]
+}
+```
+
+Photos are in display order: capture time (EXIF), oldest first, unless the order was set by hand.
+
+Read: `GET {{SITE_URL}}/api/albums/<slug>`. List all albums: `GET {{SITE_URL}}/api/albums` (slug,
+title, photoCount, url, apiUrl, createdAt for each).
+
+Update: `PATCH {{SITE_URL}}/api/albums/<slug>` with only the fields to change. `order` is an array of
+photo ids for a manual order (every photo in the album, each once); `"order": null` goes back to
+capture order.
+
+Delete a photo: `DELETE {{SITE_URL}}/api/albums/<slug>/photos/<photoId>` → `200 { "deleted": true }`.
+Deleting whole albums is only possible from the admin UI.
+
 ## Tips
 
 - One question per poll. For a team event, poll the activity first, then a second poll for the date.
 - Keep option text short; put details in links or the description. The first ~60 characters of each
   option show on the Slack preview card.
-- Tell the owner the poll `url` to share, not the `apiUrl`.
+- Tell the owner the poll or album `url` to share, not the `apiUrl`.
+- Upload the edited exports (JPEG), never the RAW files that often sit next to them.

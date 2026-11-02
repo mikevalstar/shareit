@@ -5,6 +5,7 @@ import {
   DashboardIcon,
   FileIcon,
   FileTextIcon,
+  ImagesIcon,
   InboxIcon,
   LinkIcon,
   MenuIcon,
@@ -19,6 +20,7 @@ export type NavKey =
   | "snippets"
   | "plans"
   | "polls"
+  | "albums"
   | "inbox"
   | "dashboard"
   | null;
@@ -32,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "snippets", label: "Snippets", href: "/admin/snippets", icon: CodeIcon },
   { key: "plans", label: "Plans", href: "/admin/plans", icon: FileTextIcon },
   { key: "polls", label: "Polls", href: "/admin/polls", icon: VoteIcon },
+  { key: "albums", label: "Albums", href: "/admin/albums", icon: ImagesIcon },
   { key: "inbox", label: "Inbox", href: "/admin/inbox", icon: InboxIcon },
 ];
 
@@ -79,6 +82,8 @@ export type OgMeta = {
   description?: string;
   url: string;
   image?: string;
+  /* Defaults to the 1200×630 generated cards; photos pass their real size. */
+  imageSize?: [width: number, height: number];
   labels?: [label: string, data: string][];
 };
 
@@ -101,8 +106,8 @@ export const Layout: FC<
           {og.image && (
             <>
               <meta property="og:image" content={og.image} />
-              <meta property="og:image:width" content="1200" />
-              <meta property="og:image:height" content="630" />
+              <meta property="og:image:width" content={String(og.imageSize?.[0] ?? 1200)} />
+              <meta property="og:image:height" content={String(og.imageSize?.[1] ?? 630)} />
               <meta name="twitter:card" content="summary_large_image" />
             </>
           )}

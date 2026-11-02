@@ -30,6 +30,7 @@ export function publicUrl(kind: string, slug: string) {
   if (kind === "file") return `/f/${slug}`;
   if (kind === "plan") return `/p/${slug}.html`;
   if (kind === "poll") return `/poll/${slug}`;
+  if (kind === "album") return `/a/${slug}`;
   return `/s/${slug}`;
 }
 

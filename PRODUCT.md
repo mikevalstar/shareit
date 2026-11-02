@@ -6,7 +6,7 @@ product
 
 ## Users
 
-A single owner uses ShareIt to publish and manage links, files, snippets, and received uploads. Visitors use focused public URLs to view, download, or send shared material without needing an account.
+A single owner uses ShareIt to publish and manage links, files, snippets, plans, polls, photo albums, and received uploads. Visitors use focused public URLs to view, download, or send shared material without needing an account. Albums exist so the owner can put up their photography: visitors browse a grid, page through full-size photos with the camera details shown, and download any original or the whole album.
 
 ## Product Purpose
 

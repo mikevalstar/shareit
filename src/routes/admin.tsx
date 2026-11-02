@@ -33,6 +33,9 @@ admin.get("/", (c) => {
   const pollWhere = pat
     ? or(like(schema.polls.slug, pat), like(schema.polls.title, pat))
     : undefined;
+  const albumWhere = pat
+    ? or(like(schema.albums.slug, pat), like(schema.albums.title, pat))
+    : undefined;
   const planWhere = pat
     ? or(like(schema.plans.slug, pat), like(schema.plans.title, pat))
     : undefined;
@@ -68,12 +71,20 @@ admin.get("/", (c) => {
     .orderBy(desc(schema.polls.createdAt))
     .all();
 
+  const albums = db
+    .select()
+    .from(schema.albums)
+    .where(albumWhere)
+    .orderBy(desc(schema.albums.createdAt))
+    .all();
+
   const totalEvents = db.select({ n: sql<number>`count(*)` }).from(schema.events).get()?.n ?? 0;
   const totalLinks = db.select({ n: sql<number>`count(*)` }).from(schema.shortlinks).get()?.n ?? 0;
   const totalFiles = db.select({ n: sql<number>`count(*)` }).from(schema.files).get()?.n ?? 0;
   const totalSnippets = db.select({ n: sql<number>`count(*)` }).from(schema.snippets).get()?.n ?? 0;
   const totalPlans = db.select({ n: sql<number>`count(*)` }).from(schema.plans).get()?.n ?? 0;
   const totalPolls = db.select({ n: sql<number>`count(*)` }).from(schema.polls).get()?.n ?? 0;
+  const totalAlbums = db.select({ n: sql<number>`count(*)` }).from(schema.albums).get()?.n ?? 0;
 
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -131,6 +142,13 @@ admin.get("/", (c) => {
       label: p.title,
       createdAt: p.createdAt,
     })),
+    ...albums.map((a) => ({
+      _kind: "album" as const,
+      _id: a.id,
+      slug: a.slug,
+      label: a.title,
+      createdAt: a.createdAt,
+    })),
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
   const total = merged.length;
@@ -162,6 +180,7 @@ admin.get("/", (c) => {
         snippets: totalSnippets,
         plans: totalPlans,
         polls: totalPolls,
+        albums: totalAlbums,
         events: totalEvents,
       }}
       trend={{ thisWeek, lastWeek }}

@@ -20,6 +20,7 @@ import {
   savePoll,
   slugTaken,
 } from "@/lib/polls";
+import { readJson } from "@/lib/read-json";
 import { requireShareKey } from "@/lib/share-key";
 import { track } from "@/lib/track";
 import { VOTER_COOKIE, writeVoterCookie } from "@/lib/voter";
@@ -468,17 +469,6 @@ const apiFields = z.object({
 });
 const apiCreate = apiFields.partial({ description: true, slug: true, multi: true, closesAt: true });
 const apiPatch = apiFields.partial();
-
-async function readJson<T extends z.ZodType>(c: Context, schema: T) {
-  const body: unknown = await c.req.json().catch(() => undefined);
-  if (body === undefined) return { error: "Body must be JSON" } as const;
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return { error: `${issue?.path.join(".") || "body"}: ${issue?.message}` } as const;
-  }
-  return { data: parsed.data as z.output<T> } as const;
-}
 
 const toDate = (iso: string | null | undefined) => (iso ? new Date(iso) : null);
 const cleanDescription = (d: string | null | undefined) => d?.trim() || null;

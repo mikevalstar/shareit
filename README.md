@@ -1,6 +1,6 @@
 # shareit
 
-Personal sharing system: short URLs, files, code snippets, published HTML plans, and polls, all with tracking.
+Personal sharing system: short URLs, files, code snippets, published HTML plans, polls, and photo albums, all with tracking.
 
 Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://orm.drizzle.team), and [Bun](https://bun.sh).
 
@@ -16,6 +16,11 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
   until the poll closes (manually or at a scheduled time). Shared links unfurl in Slack with
   a generated preview image. The admin gets per-voter results, a CSV export, and a ranked
   results image for announcing the winner.
+- **Albums** at `/a/<slug>` — drag a folder of photos onto the album page to upload them. Each
+  photo gets a WebP thumbnail for the justified grid and a 2560px JPEG for viewing; the original
+  is kept untouched (EXIF included) for download. Photo pages show camera, lens, exposure, and
+  GPS when present. Ordered by capture time, drag to reorder. Visitors can download one original
+  or the whole album as a streamed zip.
 - Single-user admin (argon2 password from env, cookie sessions).
 - Tailwind v4, dark-mode by default.
 
@@ -53,6 +58,8 @@ Visit `http://localhost:3213`, log in, and start sharing.
 | `/admin/polls`           | Manage polls, open/close voting  |
 | `/admin/polls/:id/results` | Per-voter results + CSV export |
 | `/admin/polls/:id/results.png` | Ranked results image to share the winner |
+| `/admin/albums`          | Manage albums                    |
+| `/admin/albums/:id`      | Album details, photo upload, drag reorder |
 | `/inbox`                 | Public inbox file drop           |
 | `/:slug`                 | Public short URL redirect        |
 | `/f/:slug`               | Public file download             |
@@ -61,14 +68,18 @@ Visit `http://localhost:3213`, log in, and start sharing.
 | `/poll/:slug`            | Public poll (view + vote)        |
 | `/poll/:slug/og.png`     | Generated link-preview image     |
 | `/poll/:slug/tally.json` | Live counts the poll page polls (untracked) |
+| `/a/:slug`               | Public album grid                |
+| `/a/:slug/:photoId`      | Public photo page with camera details |
+| `/a/:slug/:photoId/original` | Original download (tracked)  |
+| `/a/:slug/download.zip`  | Whole album as a streamed zip    |
 | `/llms.txt`              | API guide for AI agents (no secrets) |
 
-## Share API (plans + polls)
+## Share API (plans, polls, albums)
 
 Open `/admin/plans` to copy the randomly generated share key. Send it in the
-`X-Share-Key` header; the same key covers plans and polls. `/llms.txt` documents
+`X-Share-Key` header; the same key covers plans, polls, and albums. `/llms.txt` documents
 the API for AI agents — give an agent that URL plus the key and it can publish
-plans and run polls on your behalf.
+plans, run polls, and upload albums on your behalf.
 
 ### Plans
 
@@ -123,6 +134,19 @@ JSON in, JSON out. Option and description content is Markdown or HTML.
 keep (and keep their votes), plain strings for new ones. Full examples are in
 [`src/assets/llms.txt`](src/assets/llms.txt).
 
+### Albums
+
+| Method   | Path                              | Purpose                                         |
+| -------- | --------------------------------- | ----------------------------------------------- |
+| `POST`   | `/api/albums`                     | Create: `title`, optional `description`, `slug`, `expiresAt` |
+| `GET`    | `/api/albums/:slug`               | Album with its photos in display order          |
+| `PATCH`  | `/api/albums/:slug`               | Change fields; `order` (photo ids) sets a manual order, `null` resets to capture order |
+| `POST`   | `/api/albums/:slug/photos`        | Upload one photo as multipart field `file`      |
+| `DELETE` | `/api/albums/:slug/photos/:id`    | Remove a photo and its files                    |
+
+One photo per request; behind Cloudflare each request must stay under 100 MB.
+Accepted formats: JPEG, PNG, WebP, AVIF, TIFF (no RAW).
+
 ## Production
 
 ```bash
@@ -130,7 +154,7 @@ bun run build       # bundles Tailwind to public/app.css
 bun run start       # runs the server
 ```
 
-Persistent state lives in `./data` (SQLite) and `./uploads` (files). Back up both.
+Persistent state lives in `./data` (SQLite) and `./uploads` (files and album photos, under `uploads/albums`). Back up both.
 Inbox storage defaults to `./uploads/inbox`; override it with `INBOX_DIR`. The maximum
 accepted inbox upload defaults to 50 MiB and can be set in bytes with `INBOX_MAX_BYTES`.
 Plan HTML is stored in a `plans` directory inside the inbox storage directory.

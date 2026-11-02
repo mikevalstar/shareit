@@ -37,7 +37,7 @@ Required env vars: `ADMIN_PASSWORD_HASH`, `PUBLIC_URL` (used to render full URLs
 
 ## Architecture
 
-shareit is a single-user personal sharing app with resource types — short links, files, code snippets, plans, and polls — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; SQLite via Drizzle with the **`bun:sqlite`** driver (not `better-sqlite3`, which doesn't run under Bun).
+shareit is a single-user personal sharing app with resource types — short links, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; SQLite via Drizzle with the **`bun:sqlite`** driver (not `better-sqlite3`, which doesn't run under Bun).
 
 ### Layout
 
@@ -55,6 +55,7 @@ src/
     markdown.ts       marked (raw HTML allowed — only the admin authors content)
     voter.ts          long-lived poll voter cookie
     polls.ts          poll reads/writes shared by the admin form and the API
+    photos.ts         photo ingest (sharp resize + exifr EXIF), album/photo reads, storage paths
     share-key.ts      X-Share-Key (stored in settings) guarding /api/*
     og-image.ts       satori + resvg PNGs: poll link preview + ranked results image
   routes/
@@ -63,6 +64,7 @@ src/
     files.tsx         /admin/new/file + public /f/:slug download
     snippets.tsx      /admin/new/snippet + public /s/:slug view
     polls.tsx         /admin/polls (+ results, CSV), /api/polls, public /poll/:slug view/vote/og.png
+    albums.tsx        /admin/albums (upload, reorder), /api/albums, public /a/:slug grid, photo, zip
   components/         One component per file (shadcn-style, flat). Primitives:
                       button, link-button, icon-button, card, label, help, input,
                       textarea, input-group, pill, kbd, brand-mark, sr-only, cls.
@@ -100,9 +102,25 @@ row holding their name; a vote replaces that voter's `poll_votes` rows for the p
 Open Graph / Twitter tags through the `og` prop on `Layout`, so Slack unfurls them with the generated
 `/poll/:slug/og.png`.
 
+### Albums
+
+A photo share is always an album (`albums` + `photos`); sharing one photo means linking to its page
+inside an album, `/a/:slug/:photoId`. Each upload is one photo per request — the admin drop zone sends
+files a few at a time, which keeps every request under Cloudflare Tunnel's 100 MB body cap in prod.
+[`src/lib/photos.ts`](src/lib/photos.ts) keeps the original byte-for-byte (EXIF and GPS included, on
+purpose — the photo page shows the camera details) and writes a 2560px JPEG for viewing and a WebP
+thumbnail for the grid, all under `UPLOAD_DIR/albums/<albumId>/<photoId>/`. Order is capture time
+until the owner drags photos around: `position` is null until a manual reorder, and nulls sort last
+by capture time, so later uploads append in capture order. The grid is justified rows done in CSS
+(flex-grow by aspect ratio), no JS. "Download all" streams a zip built on the fly with `client-zip`.
+
+Derived images are served with a public cache header and an image extension so Cloudflare caches
+them; originals are not, so every original download reaches the server and is tracked. Album page
+views are tracked as kind `album`, photo page views and original downloads as kind `photo`.
+
 ### Share API and llms.txt
 
-`/api/plans` and `/api/polls` are for scripts and AI agents, authenticated by the single `X-Share-Key`
+`/api/plans`, `/api/polls`, and `/api/albums` are for scripts and AI agents, authenticated by the single `X-Share-Key`
 shown on `/admin/plans`. [`src/assets/llms.txt`](src/assets/llms.txt) is the agent-facing guide, served at
 `/llms.txt` with `{{SITE_URL}}` replaced by `PUBLIC_URL`. When the API changes, update it alongside the
 README — it's the contract agents read.

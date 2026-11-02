@@ -132,6 +132,54 @@ export const pollVotes = sqliteTable(
   }),
 );
 
+export const albums = sqliteTable("albums", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  description: text("description"),
+  expiresAt: integer("expires_at", { mode: "timestamp" }),
+  createdAt: ts(),
+});
+
+/* The subset of EXIF the photo page shows. `taken` is the camera's wall-clock time
+   ("2026-10-17T10:11:36"), kept as-is so it displays in the photographer's zone. */
+export type PhotoExif = {
+  make?: string;
+  model?: string;
+  lens?: string;
+  focalLength?: number;
+  focalLength35?: number;
+  fNumber?: number;
+  exposureTime?: number;
+  iso?: number;
+  exposureBias?: number;
+  taken?: string;
+  offset?: string;
+  gps?: { lat: number; lon: number; alt?: number };
+};
+
+/* position stays null until the owner reorders by hand; nulls sort after it by capture time. */
+export const photos = sqliteTable(
+  "photos",
+  {
+    id: text("id").primaryKey(),
+    albumId: text("album_id")
+      .notNull()
+      .references(() => albums.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    ext: text("ext").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    takenAt: integer("taken_at", { mode: "timestamp" }),
+    exif: text("exif", { mode: "json" }).$type<PhotoExif>().notNull(),
+    position: integer("position"),
+    createdAt: ts(),
+  },
+  (t) => ({ albumIdx: index("photos_album_idx").on(t.albumId) }),
+);
+
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
@@ -141,7 +189,9 @@ export const events = sqliteTable(
   "events",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    kind: text("kind", { enum: ["shortlink", "file", "snippet", "plan", "poll"] }).notNull(),
+    kind: text("kind", {
+      enum: ["shortlink", "file", "snippet", "plan", "poll", "album", "photo"],
+    }).notNull(),
     resourceId: text("resource_id").notNull(),
     action: text("action").notNull(),
     ip: text("ip"),

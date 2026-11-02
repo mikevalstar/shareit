@@ -3,16 +3,20 @@ import {
   ArrowUpRight as LArrowUpRight,
   ChartColumn as LBarChart,
   Check as LCheck,
+  ChevronLeft as LChevronLeft,
+  ChevronRight as LChevronRight,
   Code as LCode,
   Copy as LCopy,
   Download as LDownload,
   File as LFile,
   FileText as LFileText,
   Image as LImage,
+  Images as LImages,
   Inbox as LInbox,
   LayoutDashboard as LLayoutDashboard,
   Link as LLink,
   Lock as LLock,
+  MapPin as LMapPin,
   Menu as LMenu,
   Pencil as LPencil,
   Plus as LPlus,
@@ -67,6 +71,14 @@ export const DownloadIcon: FC<{ size?: number }> = ({ size }) => (
   <Icon svg={LDownload} size={size} />
 );
 export const ImageIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LImage} size={size} />;
+export const ImagesIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LImages} size={size} />;
+export const MapPinIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LMapPin} size={size} />;
+export const ChevronLeftIcon: FC<{ size?: number }> = ({ size }) => (
+  <Icon svg={LChevronLeft} size={size} />
+);
+export const ChevronRightIcon: FC<{ size?: number }> = ({ size }) => (
+  <Icon svg={LChevronRight} size={size} />
+);
 export const VoteIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LVote} size={size} />;
 export const BarChartIcon: FC<{ size?: number }> = ({ size }) => (
   <Icon svg={LBarChart} size={size} />

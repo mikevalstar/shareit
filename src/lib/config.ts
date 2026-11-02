@@ -7,5 +7,6 @@ export function fullUrl(kind: string, slug: string): string {
   if (kind === "file") return `${siteUrl}/f/${slug}`;
   if (kind === "plan") return `${siteUrl}/p/${slug}.html`;
   if (kind === "poll") return `${siteUrl}/poll/${slug}`;
+  if (kind === "album") return `${siteUrl}/a/${slug}`;
   return `${siteUrl}/s/${slug}`;
 }
