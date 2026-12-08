@@ -2,7 +2,14 @@ import type { FC } from "hono/jsx";
 import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
 import { IconButton } from "@/components/icon-button";
-import { ArrowUpRightIcon, CopyIcon, RotateIcon, TrashIcon } from "@/components/icons";
+import {
+  ArrowUpRightIcon,
+  CopyIcon,
+  EyeIcon,
+  EyeOffIcon,
+  RotateIcon,
+  TrashIcon,
+} from "@/components/icons";
 import { Input } from "@/components/input";
 import { KindBadge } from "@/components/kind-badge";
 import { HeroIt, PageHero } from "@/components/page-hero";
@@ -64,17 +71,34 @@ export const Plans: FC<{
             <div class="flex items-center gap-2">
               <Input
                 id="plan-upload-key"
-                type="text"
+                type="password"
                 value={uploadKey}
                 readonly
+                autocomplete="off"
                 spellcheck="false"
                 class="min-w-0 font-mono"
                 aria-label="Plan upload key"
               />
+              {/* Hidden by default so the page can be screenshotted without leaking the key. */}
+              <IconButton
+                type="button"
+                class="group h-10 w-10 shrink-0"
+                aria-pressed="false"
+                title="Show or hide upload key"
+                aria-label="Show upload key"
+                onclick="const i=document.getElementById('plan-upload-key');const show=i.type==='password';i.type=show?'text':'password';this.setAttribute('aria-pressed',String(show))"
+              >
+                <span class="flex group-aria-pressed:hidden">
+                  <EyeIcon />
+                </span>
+                <span class="hidden group-aria-pressed:flex">
+                  <EyeOffIcon />
+                </span>
+              </IconButton>
               <IconButton
                 type="button"
                 class="copy-btn h-10 w-10 shrink-0"
-                data-clipboard-target="#plan-upload-key"
+                data-clipboard-text={uploadKey}
                 title="Copy upload key"
                 aria-label="Copy upload key"
               >

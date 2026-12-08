@@ -8,6 +8,8 @@ import {
   Code as LCode,
   Copy as LCopy,
   Download as LDownload,
+  Eye as LEye,
+  EyeOff as LEyeOff,
   File as LFile,
   FileText as LFileText,
   Image as LImage,
@@ -84,6 +86,8 @@ export const BarChartIcon: FC<{ size?: number }> = ({ size }) => (
   <Icon svg={LBarChart} size={size} />
 );
 export const PencilIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LPencil} size={size} />;
+export const EyeIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LEye} size={size} />;
+export const EyeOffIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LEyeOff} size={size} />;
 export const LockIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LLock} size={size} />;
 export const ArrowUpRightIcon: FC<{ size?: number }> = ({ size }) => (
   <Icon svg={LArrowUpRight} size={size} />
