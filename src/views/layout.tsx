@@ -12,6 +12,7 @@ import {
   VoteIcon,
   XIcon,
 } from "@/components/icons";
+import { staticUrl } from "@/lib/static-url";
 
 export type NavKey =
   | "home"
@@ -76,10 +77,7 @@ const BODY_BASE =
 const GRAIN =
   "pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(1100px_700px_at_90%_-10%,hsl(215_65%_50%/0.06),transparent_60%),radial-gradient(900px_600px_at_-10%_110%,hsl(35_80%_50%/0.05),transparent_55%)]";
 
-/* Cloudflare caches /static for hours; a content hash in the URL makes each deploy's CSS a new
-   URL. Read once at startup — the deploy builds the CSS before restarting. */
-const cssFile = Bun.file(new URL("../../public/app.css", import.meta.url));
-const CSS_HREF = `/static/app.css?v=${(await cssFile.exists()) ? Bun.hash(await cssFile.arrayBuffer()).toString(36) : "dev"}`;
+const CSS_HREF = await staticUrl("app.css");
 
 /* Link-preview tags. Slack reads og:* and shows twitter:label/data pairs as extra fields. */
 export type OgMeta = {
