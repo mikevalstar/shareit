@@ -7,7 +7,7 @@ import { Input } from "@/components/input";
 import { InputGroup } from "@/components/input-group";
 import { KindBadge } from "@/components/kind-badge";
 import { Label } from "@/components/label";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   CreateBar,
@@ -46,99 +46,81 @@ export const Links: FC<{
   const host = hostOf(siteUrl);
   return (
     <Layout title="Links" authed active="links">
-      <PageHero
-        size="sm"
-        eyebrow="Links"
-        title={
-          <>
-            Short <HeroIt>links</HeroIt>
-          </>
-        }
-      >
-        <PanelSearch
-          basePath="/admin/links"
-          q={meta.q}
-          placeholder="Search slug, target, or title…"
-        />
-      </PageHero>
+      <PageHero title="Short links" lede="Turn a long URL into a short, shareable link." />
 
-      <ShareList>
-        <CreateBar>
-          <form
-            id="create-link-form"
-            method="post"
-            action="/admin/links"
-            class="grid items-end gap-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]"
-          >
-            <div>
-              <Label for="target">Target URL</Label>
-              <Input
-                id="target"
-                type="url"
-                name="target"
-                required
-                placeholder="https://example.com/very/long/path"
-              />
-            </div>
-            <div>
-              <Label for="slug">Slug</Label>
-              <InputGroup prefix={`${host}/`}>
-                <Input
-                  id="slug"
-                  type="text"
-                  name="slug"
-                  value={suggestedSlug}
-                  pattern="[a-zA-Z0-9_\-]{1,40}"
-                  class="font-mono"
-                />
-              </InputGroup>
-            </div>
-            <div>
-              <Label for="title">
-                Title <span class="font-normal text-(--color-text-soft)">(override)</span>
-              </Label>
-              <Input
-                id="title"
-                type="text"
-                name="title"
-                placeholder="Leave blank to use page title"
-              />
-            </div>
-            <input type="hidden" id="pageTitle" name="pageTitle" value="" />
-            <input type="hidden" id="description" name="description" value="" />
-            <input type="hidden" id="image" name="image" value="" />
-            <Button type="submit">Create link</Button>
-          </form>
-          <div
-            id="link-preview"
-            class="mt-4 flex items-start gap-3 rounded-xl border border-(--color-border) bg-(--color-bg-sunken) p-3"
-            hidden
-          >
-            <img
-              id="link-preview-img"
-              alt=""
-              referrerpolicy="no-referrer"
-              class="h-[88px] w-[88px] shrink-0 rounded-lg bg-black/5 object-cover"
+      <CreateBar>
+        <form
+          id="create-link-form"
+          method="post"
+          action="/admin/links"
+          class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.35fr_1.1fr_1fr_auto] [&>div]:min-w-0"
+        >
+          <div>
+            <Label for="target">Target URL</Label>
+            <Input
+              id="target"
+              type="url"
+              name="target"
+              required
+              placeholder="https://example.com/very/long/path"
             />
-            <div class="flex min-w-0 flex-col gap-1">
-              <div
-                id="link-preview-title"
-                class="line-clamp-2 text-base font-semibold leading-snug"
-              />
-              <div
-                id="link-preview-desc"
-                class="line-clamp-2 text-sm leading-snug text-(--color-text-soft)"
-              />
-              <div
-                id="link-preview-host"
-                class="text-xs uppercase tracking-wide text-(--color-text-soft)"
-              />
-            </div>
           </div>
-          <LinkPreviewScript />
-        </CreateBar>
-
-        <ShareListHead title="Your links" count={meta.total} noun="link" matching={meta.q} />
+          <div>
+            <Label for="slug">Slug</Label>
+            <InputGroup prefix={`${host}/`}>
+              <Input
+                id="slug"
+                type="text"
+                name="slug"
+                value={suggestedSlug}
+                pattern="[a-zA-Z0-9_\-]{1,40}"
+                class="font-mono"
+              />
+            </InputGroup>
+          </div>
+          <div>
+            <Label for="title">
+              Title <span class="font-normal text-(--color-text-soft)">(optional)</span>
+            </Label>
+            <Input id="title" type="text" name="title" placeholder="Defaults to the page title" />
+          </div>
+          <input type="hidden" id="pageTitle" name="pageTitle" value="" />
+          <input type="hidden" id="description" name="description" value="" />
+          <input type="hidden" id="image" name="image" value="" />
+          <Button type="submit">Create link</Button>
+        </form>
+        <div
+          id="link-preview"
+          class="mt-4 flex items-start gap-3 rounded-xl border border-(--color-border) bg-(--color-bg-sunken) p-3"
+          hidden
+        >
+          <img
+            id="link-preview-img"
+            alt=""
+            referrerpolicy="no-referrer"
+            class="h-[88px] w-[88px] shrink-0 rounded-lg bg-black/5 object-cover"
+          />
+          <div class="flex min-w-0 flex-col gap-1">
+            <div
+              id="link-preview-title"
+              class="line-clamp-2 text-base font-semibold leading-snug"
+            />
+            <div
+              id="link-preview-desc"
+              class="line-clamp-2 text-sm leading-snug text-(--color-text-soft)"
+            />
+            <div
+              id="link-preview-host"
+              class="text-xs uppercase tracking-wide text-(--color-text-soft)"
+            />
+          </div>
+        </div>
+        <LinkPreviewScript />
+      </CreateBar>
+      <ShareList>
+        <ShareListHead title="Your links" count={meta.total} noun="link" matching={meta.q}>
+          <PanelSearch basePath="/admin/links" q={meta.q} placeholder="Search links…" />
+        </ShareListHead>
 
         {rows.map((r) => {
           const url = fullUrl("shortlink", r.slug);
@@ -155,8 +137,8 @@ export const Links: FC<{
             ) : undefined;
           return (
             <ShareRow
-              expired={expired}
-              badge={<KindBadge kind="shortlink" />}
+              status={expired ? "Expired" : undefined}
+              badge={r.image ? null : <KindBadge kind="shortlink" />}
               body={
                 <RowBody
                   href={`/${r.slug}`}
@@ -168,7 +150,6 @@ export const Links: FC<{
                   sub={sub}
                 />
               }
-              meta={expired ? "expired" : ""}
               spark={<Sparkline values={r.spark} />}
               views={<RowViews count={r.views} />}
               time={<RowTime date={r.createdAt} now={now} />}

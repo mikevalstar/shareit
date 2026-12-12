@@ -1,5 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
+import sharp from "sharp";
 
 const font = (file: string) =>
   Bun.file(new URL(`../assets/fonts/${file}`, import.meta.url)).arrayBuffer();
@@ -36,22 +38,36 @@ export type PollResultsCard = PollCard & { eyebrow: string; voters: number };
 const W = 1200;
 const H = 630;
 const MAX_OPTIONS = 4;
-const AMBER = "#f5d58a";
-const INK = "#1a2030";
+const INK = "#122445";
+const BLUE = "#214ecb";
 
-/* The leading option's bar is always full-width, so its text flips to ink on amber. */
+// The renderers work with PNG. Decode each WebP landscape only once.
+const artwork = new Map<string, Promise<Buffer>>();
+async function backdrop(name: "lake" | "night") {
+  let image = artwork.get(name);
+  if (!image) {
+    image = sharp(fileURLToPath(new URL(`../../public/${name}.webp`, import.meta.url)))
+      .resize(W)
+      .png()
+      .toBuffer();
+    artwork.set(name, image);
+  }
+  return image;
+}
+
 function optionRow(o: PollOption, max: number, value: string): Node {
   const leads = o.count === max && o.count > 0;
-  const ink = leads ? INK : "white";
+  const ink = leads ? "white" : INK;
   return el(
     "div",
     {
       display: "flex",
       position: "relative",
       alignItems: "center",
-      height: 56,
+      height: 54,
+      flexShrink: 0,
       borderRadius: 14,
-      backgroundColor: "rgba(0,0,0,0.18)",
+      backgroundColor: "#ffffff",
       overflow: "hidden",
     },
     [
@@ -61,13 +77,14 @@ function optionRow(o: PollOption, max: number, value: string): Node {
         top: 0,
         bottom: 0,
         width: `${Math.round((o.count / max) * 100)}%`,
-        backgroundColor: leads ? AMBER : "rgba(255,255,255,0.28)",
+        backgroundColor: leads ? BLUE : "#dce7ff",
       }),
       el(
         "div",
         {
           display: "block",
           flexGrow: 1,
+          minWidth: 0,
           padding: "0 22px",
           fontSize: 28,
           color: ink,
@@ -79,28 +96,33 @@ function optionRow(o: PollOption, max: number, value: string): Node {
       ),
       el(
         "div",
-        { display: "flex", padding: "0 22px", fontSize: 28, fontWeight: 600, color: ink },
+        {
+          display: "flex",
+          flexShrink: 0,
+          padding: "0 22px",
+          fontSize: 28,
+          fontWeight: 600,
+          color: ink,
+        },
         value,
       ),
     ],
   );
 }
 
-/* Shared blue panel: eyebrow, serif title, a column of rows, footer line. */
 function frame(eyebrow: string, title: string, rows: Node[], footer: string, height?: number) {
   return el(
     "div",
     {
       width: W,
-      ...(height ? { height } : {}),
+      ...(height ? { height } : { minHeight: H }),
       display: "flex",
       flexDirection: "column",
-      padding: "56px 72px",
-      color: "white",
+      padding: "48px 64px",
+      color: INK,
       fontFamily: "DM Sans",
-      backgroundColor: "#2d72d2",
       backgroundImage:
-        "radial-gradient(circle at 85% 0%, rgba(110,165,245,0.75), transparent 60%), radial-gradient(circle at 0% 110%, rgba(70,40,190,0.55), transparent 55%)",
+        "linear-gradient(to right, #fdedd8 0%, #fdedd8 46%, rgba(253,237,216,0) 82%)",
     },
     [
       el(
@@ -109,7 +131,8 @@ function frame(eyebrow: string, title: string, rows: Node[], footer: string, hei
           display: "flex",
           fontSize: 22,
           letterSpacing: 4,
-          opacity: 0.8,
+          fontWeight: 600,
+          color: BLUE,
           textTransform: "uppercase",
         },
         eyebrow,
@@ -118,33 +141,32 @@ function frame(eyebrow: string, title: string, rows: Node[], footer: string, hei
         "div",
         {
           display: "block",
-          marginTop: 18,
+          width: 1030,
+          marginTop: 16,
           fontFamily: "DM Serif Display",
-          fontSize: title.length > 40 ? 56 : 68,
-          lineHeight: 1.1,
+          fontSize: title.length > 40 ? 52 : 62,
+          lineHeight: 1.08,
           lineClamp: 2,
+          wordBreak: "break-word",
         },
         title,
       ),
+      el("div", { display: "flex", marginTop: 16, fontSize: 24, color: INK }, footer),
       el(
         "div",
-        {
-          display: "flex",
-          flexDirection: "column",
-          marginTop: 34,
-          marginBottom: 28,
-          gap: 14,
-          flexGrow: 1,
-        },
+        { display: "flex", flexDirection: "column", width: 700, marginTop: 30, gap: 12 },
         rows,
       ),
-      el("div", { display: "flex", fontSize: 24, opacity: 0.9 }, footer),
     ],
   );
 }
 
 /* Without a height, satori sizes the image to its content. */
-async function toPng(tree: Node, height?: number): Promise<Uint8Array<ArrayBuffer>> {
+async function toPng(
+  tree: Node,
+  height?: number,
+  scene: "lake" | "night" = "lake",
+): Promise<Uint8Array<ArrayBuffer>> {
   // satori's element type is React's; our plain objects match its runtime shape.
   const svg = await satori(
     tree as unknown as Parameters<typeof satori>[0],
@@ -154,7 +176,19 @@ async function toPng(tree: Node, height?: number): Promise<Uint8Array<ArrayBuffe
       fonts: await fonts,
     } as Parameters<typeof satori>[1],
   );
-  return new Uint8Array(new Resvg(svg, { fitTo: { mode: "width", value: W } }).render().asPng());
+  const overlay = new Resvg(svg, { fitTo: { mode: "width", value: W } }).render();
+  const png = await sharp({
+    create: {
+      width: W,
+      height: overlay.height,
+      channels: 3,
+      background: scene === "lake" ? "#fdedd8" : "#08204d",
+    },
+  })
+    .composite([{ input: await backdrop(scene), gravity: "south" }, { input: overlay.asPng() }])
+    .png()
+    .toBuffer();
+  return new Uint8Array(png);
 }
 
 /* Link preview: fixed 1200×630, first few options in poll order. */
@@ -184,4 +218,60 @@ export function renderPollResults(card: PollResultsCard) {
     return optionRow(o, max, `${o.count} · ${pct}%`);
   });
   return toPng(frame(card.eyebrow, card.title, rows, card.footer));
+}
+
+export function renderSnippetCard(title: string, fileCount: number) {
+  return toPng(
+    el(
+      "div",
+      {
+        display: "flex",
+        width: W,
+        height: H,
+        padding: "72px 100px",
+        flexDirection: "column",
+        alignItems: "center",
+        textAlign: "center",
+        backgroundImage: "linear-gradient(to bottom, #08204d 36%, rgba(8,32,77,0) 46%)",
+        color: "white",
+        fontFamily: "DM Sans",
+      },
+      [
+        el(
+          "div",
+          {
+            display: "flex",
+            fontSize: 24,
+            fontWeight: 600,
+            letterSpacing: 4,
+            textTransform: "uppercase",
+            color: "#99f6e4",
+          },
+          "Code snippet · ShareIt",
+        ),
+        el(
+          "div",
+          {
+            display: "block",
+            textAlign: "center",
+            maxWidth: 960,
+            marginTop: 24,
+            fontFamily: "DM Serif Display",
+            fontSize: title.length > 40 ? 58 : 78,
+            lineClamp: 2,
+            lineHeight: 1.1,
+            wordBreak: "break-word",
+          },
+          title.slice(0, 200),
+        ),
+        el(
+          "div",
+          { display: "flex", marginTop: 24, fontSize: 28, color: "#dbeafe" },
+          `${fileCount} ${fileCount === 1 ? "file" : "files"}`,
+        ),
+      ],
+    ),
+    H,
+    "night",
+  );
 }

@@ -1,5 +1,5 @@
 import type { FC } from "hono/jsx";
-import { Card } from "@/components/card";
+
 import { cls } from "@/components/cls";
 import { Field, FormPage, Submit } from "@/components/form-page";
 import { Input } from "@/components/input";
@@ -8,13 +8,27 @@ import { LinkButton } from "@/components/link-button";
 import { Textarea } from "@/components/textarea";
 
 const SnippetFileInput: FC<{ index: number }> = ({ index }) => (
-  <Card flat class="space-y-2 p-4">
-    <div class="grid grid-cols-[1.4fr_1fr] gap-2">
-      <Input name={`files[${index}][filename]`} placeholder="filename.ext" class="font-mono" />
-      <Input name={`files[${index}][language]`} placeholder="language (auto if blank)" />
+  <div class="space-y-2 border-t border-border pt-3">
+    <div class="grid grid-cols-1 sm:grid-cols-[1.4fr_1fr] gap-2">
+      <Input
+        name={`files[${index}][filename]`}
+        aria-label="File name"
+        placeholder="filename.ext"
+        class="font-mono"
+      />
+      <Input
+        name={`files[${index}][language]`}
+        aria-label="Language"
+        placeholder="Language (auto if blank)"
+      />
     </div>
-    <Textarea name={`files[${index}][content]`} rows={10} placeholder="paste code…" />
-  </Card>
+    <Textarea
+      name={`files[${index}][content]`}
+      rows={10}
+      aria-label="Code"
+      placeholder="Paste code…"
+    />
+  </div>
 );
 
 export const NewSnippet: FC = () => (
@@ -22,7 +36,7 @@ export const NewSnippet: FC = () => (
     title="New snippet"
     active="snippets"
     eyebrow="Create · Snippets"
-    lede="Multi-file paste with Shiki highlighting. Optional title, description, and slug."
+    lede="Paste code from one or more files."
     wide
   >
     <form method="post" action="/admin/new/snippet" class="space-y-5">
@@ -60,24 +74,21 @@ export const NewSnippet: FC = () => (
         <Submit>Create snippet</Submit>
       </div>
 
+      <template id="snippet-template">
+        <SnippetFileInput index={0} />
+      </template>
       <script
         dangerouslySetInnerHTML={{
           __html: `
-            const INPUT_CLS = ${JSON.stringify(cls.input)};
-            const TEXTAREA_CLS = ${JSON.stringify(cls.textarea)};
-            let i = 1;
             function addSnippetFile() {
-              const div = document.createElement('div');
-              div.className = 'bg-(--color-bg-card) border border-(--color-border) rounded-2xl p-4 space-y-2';
-              div.innerHTML = \`
-                <div class="grid grid-cols-[1.4fr_1fr] gap-2">
-                  <input name="files[\${i}][filename]" placeholder="filename.ext" class="\${INPUT_CLS} font-mono" />
-                  <input name="files[\${i}][language]" placeholder="language (auto if blank)" class="\${INPUT_CLS}" />
-                </div>
-                <textarea name="files[\${i}][content]" rows="10" placeholder="paste code…" class="\${TEXTAREA_CLS}"></textarea>
-              \`;
-              document.getElementById('files').appendChild(div);
-              i++;
+              const files = document.getElementById('files');
+              const next = document.getElementById('snippet-template').content.cloneNode(true);
+              for (const field of next.querySelectorAll('[name]')) {
+                field.name = field.name.replace('[0]', '[' + files.childElementCount + ']');
+              }
+              const filename = next.querySelector('input');
+              files.append(next);
+              filename.focus();
             }
           `,
         }}

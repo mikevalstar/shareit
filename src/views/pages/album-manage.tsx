@@ -1,9 +1,19 @@
 import type { FC } from "hono/jsx";
+import { Button } from "@/components/button";
 import { Card } from "@/components/card";
 import { ClipboardScript } from "@/components/clipboard-script";
 import { cls } from "@/components/cls";
 import { FormError, Submit } from "@/components/form-page";
-import { ArrowUpRightIcon, CopyIcon, DownloadIcon, TrashIcon } from "@/components/icons";
+import { IconButton } from "@/components/icon-button";
+import {
+  ArrowUpRightIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
+  TrashIcon,
+} from "@/components/icons";
+import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { formatNumber, formatSize } from "@/lib/format";
 import { Layout } from "@/views/layout";
@@ -62,13 +72,13 @@ export const AdminPhotoTile: FC<{ albumId: string; photo: AdminPhoto; position: 
       method="post"
       action={`/admin/albums/${albumId}/photos/${p.id}/delete`}
       onsubmit={`return confirm(${JSON.stringify(`Delete ${p.filename}? The original is removed too.`)})`}
-      class="absolute top-1 right-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+      class="absolute top-1 right-1 pointer-fine:opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
     >
       <button
         type="submit"
         title="Delete photo"
         aria-label={`Delete ${p.filename}`}
-        class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-black/55 text-white hover:bg-(--color-danger)"
+        class="inline-flex size-10 pointer-fine:size-8 cursor-pointer items-center justify-center rounded-md bg-black/55 text-white hover:bg-(--color-danger)"
       >
         <TrashIcon size={14} />
       </button>
@@ -79,6 +89,26 @@ export const AdminPhotoTile: FC<{ albumId: string; photo: AdminPhoto; position: 
       <span class="block truncate">
         {formatNumber(p.views)} views · {formatNumber(p.downloads)} downloads
       </span>
+      <div class="mt-2 flex justify-between border-t border-border pt-1 group-only:hidden">
+        <IconButton
+          type="button"
+          data-move="earlier"
+          title="Move earlier"
+          aria-label={`Move ${p.filename} earlier`}
+          class="group-first:invisible"
+        >
+          <ChevronLeftIcon size={18} />
+        </IconButton>
+        <IconButton
+          type="button"
+          data-move="later"
+          title="Move later"
+          aria-label={`Move ${p.filename} later`}
+          class="group-last:invisible"
+        >
+          <ChevronRightIcon size={18} />
+        </IconButton>
+      </div>
     </figcaption>
   </figure>
 );
@@ -86,33 +116,32 @@ export const AdminPhotoTile: FC<{ albumId: string; photo: AdminPhoto; position: 
 export const AlbumManage: FC<AlbumManageProps> = (p) => (
   <Layout title={`${p.values.title} · Albums`} authed active="albums">
     <PageHero
-      size="sm"
       eyebrow={`Album · /a/${p.slug}${p.expired ? " · expired" : ""}`}
       title={p.values.title}
       lede={`${p.photos.length} photo${p.photos.length === 1 ? "" : "s"} · ${formatSize(p.totalBytes)}`}
       cta={
         <>
-          <a href={`/a/${p.slug}`}>
+          <LinkButton href={`/a/${p.slug}`}>
             <ArrowUpRightIcon /> Open album
-          </a>
-          <button type="button" class="copy-btn" data-clipboard-text={p.url}>
+          </LinkButton>
+          <Button variant="ghost" class="copy-btn" data-clipboard-text={p.url}>
             <CopyIcon /> Copy link
-          </button>
+          </Button>
           {p.photos.length > 0 && (
-            <a class="ghost" href={`/a/${p.slug}/download.zip`} download>
+            <LinkButton variant="ghost" href={`/a/${p.slug}/download.zip`} download>
               <DownloadIcon /> Zip
-            </a>
+            </LinkButton>
           )}
         </>
       }
     />
 
-    <div class="mx-auto grid max-w-[1400px] gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+    <div class="mx-auto grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       <section aria-labelledby="photos-heading" class="min-w-0">
         <Card class="mb-6 border-2 border-dashed p-6 text-center">
-          <p class="m-0 font-display text-2xl">Drop photos anywhere on this page</p>
+          <p class="m-0 font-display text-2xl">Add photos</p>
           <p class="mt-1 mb-4 text-sm text-(--color-text-muted)">
-            Files or whole folders. JPEG, PNG, WebP, AVIF, TIFF — RAW files are skipped.
+            Drop files or folders here. JPEG, PNG, WebP, AVIF and TIFF are supported.
           </p>
           <label class={`${cls.btn} ${cls.btnPrimary}`}>
             Choose photos
@@ -125,7 +154,7 @@ export const AlbumManage: FC<AlbumManageProps> = (p) => (
             />
           </label>
           <div id="upload-status" class="mt-5 hidden text-left" aria-live="polite">
-            <div class="mb-1.5 flex items-baseline justify-between gap-4 text-sm">
+            <div class="mb-1.5 flex items-baseline justify-between flex-wrap gap-4 text-sm">
               <span id="upload-summary" class="font-medium" />
               <span
                 id="upload-bytes"
@@ -162,9 +191,9 @@ export const AlbumManage: FC<AlbumManageProps> = (p) => (
           <h2 id="photos-heading" class="m-0 font-display text-3xl tracking-tight">
             Photos
           </h2>
-          <div class="flex items-center gap-3 text-sm text-(--color-text-muted)">
+          <div class="flex flex-wrap items-center gap-3 text-sm text-(--color-text-muted)">
             <span id="order-status" role="status">
-              {p.manualOrder ? "Custom order" : "Capture order"} · drag to reorder
+              {p.manualOrder ? "Custom order" : "Capture order"}
             </span>
             <form
               method="post"
@@ -178,7 +207,7 @@ export const AlbumManage: FC<AlbumManageProps> = (p) => (
             </form>
           </div>
         </div>
-        <div id="photo-grid" class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
+        <div id="photo-grid" class="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5">
           {p.photos.map((ph, i) => (
             <AdminPhotoTile albumId={p.id} photo={ph} position={i + 1} />
           ))}
@@ -190,8 +219,8 @@ export const AlbumManage: FC<AlbumManageProps> = (p) => (
         )}
       </section>
 
-      <aside class="space-y-4 lg:sticky lg:top-24">
-        <Card class="p-6">
+      <aside class="min-w-0 space-y-4 lg:sticky lg:top-24">
+        <Card class="p-4 sm:p-6">
           <form method="post" action={`/admin/albums/${p.id}`} class="space-y-4">
             {p.error && <FormError>{p.error}</FormError>}
             {p.saved && (
@@ -222,7 +251,7 @@ export const AlbumManage: FC<AlbumManageProps> = (p) => (
       id="dropzone"
       class="pointer-events-none fixed inset-0 z-[1000] hidden items-center justify-center bg-[color-mix(in_srgb,var(--color-primary)_75%,transparent)]"
     >
-      <div class="rounded-3xl border-[3px] border-dashed border-white bg-[color-mix(in_srgb,var(--color-primary)_90%,black)] px-24 py-16 text-white shadow-[0_30px_80px_rgba(0,0,0,0.2)]">
+      <div class="rounded-3xl border-[3px] border-dashed border-white bg-[color-mix(in_srgb,var(--color-primary)_90%,black)] px-6 py-10 sm:px-24 sm:py-16 text-white shadow-[0_30px_80px_rgba(0,0,0,0.2)]">
         <span class="font-display text-5xl">Drop to upload</span>
       </div>
     </div>
@@ -370,9 +399,23 @@ function manageScript(albumId: string) {
   const ids = () => [...grid.querySelectorAll('[data-photo]')].map((el) => el.dataset.photo);
   const renumber = () => grid.querySelectorAll('[data-pos]').forEach((el, i) => { el.textContent = i + 1; });
   let before = '';
+  let saving = false;
+  grid.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-move]');
+    if (!button || saving) return;
+    const tile = button.closest('[data-photo]');
+    const earlier = button.dataset.move === 'earlier';
+    const neighbor = earlier ? tile.previousElementSibling : tile.nextElementSibling;
+    if (!neighbor) return;
+    grid.insertBefore(tile, earlier ? neighbor : neighbor.nextElementSibling);
+    const atEnd = earlier ? !tile.previousElementSibling : !tile.nextElementSibling;
+    const opposite = earlier ? '[data-move="later"]' : '[data-move="earlier"]';
+    (atEnd ? tile.querySelector(opposite) : button).focus();
+    saveOrder();
+  });
   grid.addEventListener('dragstart', (e) => {
     const tile = e.target.closest?.('[data-photo]');
-    if (!tile) return;
+    if (!tile || saving) { e.preventDefault(); return; }
     dragTile = tile;
     before = ids().join();
     e.dataTransfer.effectAllowed = 'move';
@@ -388,27 +431,33 @@ function manageScript(albumId: string) {
     over.parentNode.insertBefore(dragTile, e.clientX > r.left + r.width / 2 ? over.nextSibling : over);
   });
   grid.addEventListener('drop', (e) => { if (dragTile) e.preventDefault(); });
-  grid.addEventListener('dragend', async () => {
+  grid.addEventListener('dragend', () => {
     if (!dragTile) return;
     dragTile.classList.remove('opacity-40');
     dragTile = null;
+    if (ids().join() !== before) saveOrder();
+  });
+
+  async function saveOrder() {
+    saving = true;
     renumber();
-    const order = ids();
-    if (order.join() === before) return;
     const status = $('order-status');
     status.textContent = 'Saving order…';
-    const res = await fetch(ORDER_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order }),
-    });
-    if (res.ok) {
-      status.textContent = 'Custom order saved · drag to reorder';
+    try {
+      const res = await fetch(ORDER_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order: ids() }),
+      });
+      if (!res.ok) throw new Error();
+      status.textContent = 'Custom order saved';
       $('order-reset').classList.remove('hidden');
-    } else {
-      status.textContent = 'Couldn’t save the order (' + res.status + ') — refresh and try again';
+    } catch {
+      status.textContent = 'Couldn’t save the order. Refresh and try again.';
+    } finally {
+      saving = false;
     }
-  });
+  }
 })();
 `;
 }

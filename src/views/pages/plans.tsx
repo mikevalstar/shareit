@@ -12,7 +12,7 @@ import {
 } from "@/components/icons";
 import { Input } from "@/components/input";
 import { KindBadge } from "@/components/kind-badge";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   CreateBar,
@@ -49,86 +49,74 @@ export const Plans: FC<{
 }> = ({ rows, uploadKey, maxBytes, now, meta }) => (
   <Layout title="Plans" authed active="plans">
     <PageHero
-      size="sm"
-      eyebrow="Plans"
-      title={
-        <>
-          Publish plans as <HeroIt>living pages.</HeroIt>
-        </>
-      }
-      lede="Push an HTML file from your shell, then overwrite the same URL as the plan evolves."
-    >
-      <PanelSearch basePath="/admin/plans" q={meta.q} placeholder="Search title or URL…" />
-    </PageHero>
+      title="Plans"
+      lede="Publish HTML from your shell and keep the same link as you make changes."
+    />
 
-    <ShareList>
-      <CreateBar>
-        <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-          <div class="min-w-0">
-            <div class="mb-1.5 text-xs font-semibold uppercase tracking-widest text-(--color-text)">
-              Upload key
-            </div>
-            <div class="flex items-center gap-2">
-              <Input
-                id="plan-upload-key"
-                type="password"
-                value={uploadKey}
-                readonly
-                autocomplete="off"
-                spellcheck="false"
-                class="min-w-0 font-mono"
-                aria-label="Plan upload key"
-              />
-              {/* Hidden by default so the page can be screenshotted without leaking the key. */}
-              <IconButton
-                type="button"
-                class="group h-10 w-10 shrink-0"
-                aria-pressed="false"
-                title="Show or hide upload key"
-                aria-label="Show upload key"
-                onclick="const i=document.getElementById('plan-upload-key');const show=i.type==='password';i.type=show?'text':'password';this.setAttribute('aria-pressed',String(show))"
-              >
-                <span class="flex group-aria-pressed:hidden">
-                  <EyeIcon />
-                </span>
-                <span class="hidden group-aria-pressed:flex">
-                  <EyeOffIcon />
-                </span>
-              </IconButton>
-              <IconButton
-                type="button"
-                class="copy-btn h-10 w-10 shrink-0"
-                data-clipboard-text={uploadKey}
-                title="Copy upload key"
-                aria-label="Copy upload key"
-              >
-                <CopyIcon />
-              </IconButton>
-            </div>
-            <p class="mt-2 text-[13px] text-(--color-text-soft)">
-              Send it in the{" "}
-              <code class="font-mono text-(--color-code-inline-text)">X-Share-Key</code> header.
-              Works for plans and polls; maximum HTML size: {formatSize(maxBytes)}. Point an AI
-              agent at{" "}
-              <a class="text-(--color-primary) underline underline-offset-2" href="/llms.txt">
-                /llms.txt
-              </a>{" "}
-              and give it this key.
-            </p>
+    <CreateBar>
+      <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div class="min-w-0">
+          <div class="mb-1.5 text-sm font-semibold text-(--color-text)">Upload key</div>
+          <div class="flex items-center gap-2">
+            <Input
+              id="plan-upload-key"
+              type="password"
+              value={uploadKey}
+              readonly
+              autocomplete="off"
+              spellcheck="false"
+              class="min-w-0 font-mono"
+              aria-label="Plan upload key"
+            />
+            {/* Hidden by default so the page can be screenshotted without leaking the key. */}
+            <IconButton
+              type="button"
+              class="group h-10 w-10 shrink-0"
+              aria-pressed="false"
+              title="Show or hide upload key"
+              aria-label="Show upload key"
+              onclick="const i=document.getElementById('plan-upload-key');const show=i.type==='password';i.type=show?'text':'password';this.setAttribute('aria-pressed',String(show))"
+            >
+              <span class="flex group-aria-pressed:hidden">
+                <EyeIcon />
+              </span>
+              <span class="hidden group-aria-pressed:flex">
+                <EyeOffIcon />
+              </span>
+            </IconButton>
+            <IconButton
+              type="button"
+              class="copy-btn h-10 w-10 shrink-0"
+              data-clipboard-text={uploadKey}
+              title="Copy upload key"
+              aria-label="Copy upload key"
+            >
+              <CopyIcon />
+            </IconButton>
           </div>
-          <form
-            method="post"
-            action="/admin/plans/key/regenerate"
-            onsubmit="return confirm('Regenerate the upload key? Existing upload scripts will stop working.')"
-          >
-            <Button type="submit" variant="ghost">
-              <RotateIcon /> Regenerate
-            </Button>
-          </form>
+          <p class="mt-2 text-[13px] text-(--color-text-soft)">
+            Use <code class="font-mono text-code-inline-text">X-Share-Key</code> for plans, polls
+            and albums. HTML files up to {formatSize(maxBytes)}.{" "}
+            <a class="text-primary underline underline-offset-2" href="/llms.txt">
+              API guide
+            </a>
+          </p>
         </div>
-      </CreateBar>
-
-      <ShareListHead title="Published plans" count={meta.total} noun="plan" matching={meta.q} />
+        <form
+          method="post"
+          action="/admin/plans/key/regenerate"
+          onsubmit="return confirm('Regenerate the upload key? Existing upload scripts will stop working.')"
+        >
+          <Button type="submit" variant="ghost">
+            <RotateIcon /> Regenerate
+          </Button>
+        </form>
+      </div>
+    </CreateBar>
+    <ShareList>
+      <ShareListHead title="Published plans" count={meta.total} noun="plan" matching={meta.q}>
+        <PanelSearch basePath="/admin/plans" q={meta.q} placeholder="Search title or URL…" />
+      </ShareListHead>
 
       {rows.map((row) => {
         const url = fullUrl("plan", row.slug);

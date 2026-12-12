@@ -1,34 +1,48 @@
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { formatNumber, timeAgo } from "@/lib/format";
+import { Flight } from "./brand-mark";
+import { EyeIcon } from "./icons";
 
 export const ShareList: FC<PropsWithChildren> = ({ children }) => (
-  <div class="mx-auto max-w-[1400px]">{children}</div>
+  <section class="rounded-2xl border border-border bg-white shadow-paper">{children}</section>
 );
 
-export const ShareListHead: FC<{
-  title: string;
-  count: number;
-  noun: string;
-  matching?: string;
-}> = ({ title, count, noun, matching }) => (
-  <div class="mb-4 flex items-baseline justify-between gap-4">
-    <h2 class="m-0 font-display text-3xl tracking-tight">{title}</h2>
-    <span class="font-mono text-xs uppercase tracking-widest text-(--color-text-soft)">
-      {count} {count === 1 ? noun : `${noun}s`}
-      {matching && " match"}
-    </span>
+export const ShareListHead: FC<
+  PropsWithChildren<{
+    title: string;
+    count: number;
+    noun: string;
+    matching?: string;
+  }>
+> = ({ title, count, noun, matching, children }) => (
+  <div class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
+    <h2 class="flex items-center gap-3 text-xl font-bold tracking-[-.035em]">
+      {title}
+      <span class="rounded-full bg-muted-bg px-2.5 py-1 text-xs font-semibold tracking-normal text-text-muted">
+        {formatNumber(count)}
+        <span class="sr-only">
+          {" "}
+          {count === 1 ? noun : `${noun}s`}
+          {matching && " matching"}
+        </span>
+      </span>
+    </h2>
+    {children}
   </div>
 );
 
 export const CreateBar: FC<PropsWithChildren> = ({ children }) => (
-  <section class="mb-10 rounded-2xl border border-(--color-border) bg-(--color-bg-card) px-5 py-4">
+  <section class="mb-7 rounded-2xl border border-border bg-white p-4 shadow-paper sm:p-6">
     {children}
   </section>
 );
 
 export const EmptyState: FC<{ title: string; children: any }> = ({ title, children }) => (
-  <div class="border-b border-(--color-border) px-6 py-12 text-center text-(--color-text-muted)">
-    <p class="mb-1 font-display text-xl text-(--color-text)">{title}</p>
+  <div class="border-t border-border px-5 py-12 text-center text-sm text-text-muted sm:py-16">
+    <span class="relative mb-3 inline-block h-14 w-32">
+      <Flight class="inset-0 w-full" />
+    </span>
+    <p class="mb-1 font-display text-2xl tracking-tight text-text">{title}</p>
     <p>{children}</p>
   </div>
 );
@@ -41,13 +55,8 @@ type ShareRowProps = {
   views: any;
   time: any;
   actions: any;
-  expired?: boolean;
-  /* Room for five icon buttons instead of three. */
-  wideActions?: boolean;
+  status?: string;
 };
-
-const ROW_BASE =
-  "grid grid-cols-[2.5rem_1fr] items-center gap-x-4 gap-y-1 border-b border-(--color-border) px-1 py-4 first:border-t";
 
 export const ShareRow: FC<ShareRowProps> = ({
   badge,
@@ -57,38 +66,29 @@ export const ShareRow: FC<ShareRowProps> = ({
   views,
   time,
   actions,
-  expired,
-  wideActions,
-}) => {
-  // Full literals so Tailwind's scanner sees every variant.
-  const cols =
-    meta !== undefined
-      ? wideActions
-        ? "md:grid-cols-[2.5rem_minmax(0,1fr)_5rem_7rem_5rem_6rem_10.5rem]"
-        : "md:grid-cols-[2.5rem_minmax(0,1fr)_5rem_7rem_5rem_6rem_6rem]"
-      : "md:grid-cols-[2.5rem_minmax(0,1fr)_7rem_5rem_6rem_6rem]";
-  return (
-    <div class={`${ROW_BASE} ${cols}${expired ? " opacity-55" : ""}`}>
-      {badge}
-      {body}
-      {meta !== undefined && (
-        <span class="col-start-2 text-left font-mono text-sm tabular-nums text-(--color-text-muted) md:col-auto md:text-right">
-          {meta}
+  status,
+}) => (
+  <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 hover:bg-bg-sunken/40 sm:gap-x-4 sm:px-6 sm:py-4 min-[56rem]:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-7">
+    {badge}
+    {body}
+    <div class="col-span-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[56rem]:col-auto sm:gap-x-4 lg:gap-x-7">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-muted tabular-nums sm:justify-end lg:gap-x-7">
+        {status && (
+          <span class="rounded-md bg-rose-50 px-2 py-1 text-xs font-semibold text-danger">
+            {status}
+          </span>
+        )}
+        {meta && <span>{meta}</span>}
+        <span class="hidden lg:block">{spark}</span>
+        <span class="inline-flex items-center gap-1.5 font-medium min-[56rem]:min-w-14 min-[56rem]:justify-end">
+          {views}
         </span>
-      )}
-      <span class="col-start-2 text-(--color-primary) md:col-auto">{spark}</span>
-      <span class="col-start-2 font-mono tabular-nums text-(--color-text) md:col-auto md:text-right">
-        {views}
-      </span>
-      <span class="col-start-2 font-mono text-sm tabular-nums text-(--color-text-muted) md:col-auto md:text-right">
-        {time}
-      </span>
-      <span class="col-start-2 flex items-center justify-start gap-1.5 md:col-auto md:justify-end">
-        {actions}
-      </span>
+        <span class="min-[56rem]:w-16 min-[56rem]:text-right">{time}</span>
+      </div>
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1">{actions}</div>
     </div>
-  );
-};
+  </div>
+);
 
 export const RowBody: FC<{
   href: string;
@@ -101,7 +101,7 @@ export const RowBody: FC<{
   sub?: any;
 }> = ({ href, title, label, prefix, slug, slugSuffix, thumb, sub }) => (
   <a
-    class={`group block min-w-0 text-inherit ${thumb ? "flex items-center gap-3" : ""}`}
+    class={`group min-w-0 text-inherit ${thumb ? "col-span-2 flex items-center gap-3" : "block"}`}
     href={href}
     title={title}
   >
@@ -111,20 +111,18 @@ export const RowBody: FC<{
         alt=""
         loading="lazy"
         referrerpolicy="no-referrer"
-        class="h-16 w-16 shrink-0 rounded-lg bg-(--color-bg-sunken) object-cover"
+        class="size-12 sm:size-14 shrink-0 rounded-lg bg-(--color-bg-sunken) object-cover"
       />
     )}
     <span class="block min-w-0 flex-1">
-      <span class="block truncate font-display text-xl leading-tight tracking-tight text-(--color-text) group-hover:text-(--color-primary)">
+      <span class="block truncate text-base font-semibold leading-snug tracking-[-.015em] text-(--color-text) group-hover:text-(--color-primary)">
         {label}
       </span>
       {sub && (
-        <span class="mt-0.5 line-clamp-2 block text-sm leading-snug text-(--color-text-soft)">
-          {sub}
-        </span>
+        <span class="mt-0.5 line-clamp-2 text-sm leading-snug text-(--color-text-soft)">{sub}</span>
       )}
-      <span class="mt-0.5 block truncate font-mono text-sm text-(--color-text-soft)">
-        <span class="opacity-70">{prefix}</span>
+      <span class="mt-0.5 block truncate font-mono text-[12px] text-(--color-text-soft)">
+        <span>{prefix}</span>
         {slug}
         {slugSuffix}
       </span>
@@ -134,11 +132,13 @@ export const RowBody: FC<{
 
 export const RowViews: FC<{ count: number }> = ({ count }) => (
   <>
-    {formatNumber(count)}
-    <small class="mt-0.5 ml-1 inline text-[0.65rem] uppercase tracking-widest text-(--color-text-soft) md:ml-0 md:block">
-      views
-    </small>
+    <EyeIcon size={15} /> {formatNumber(count)}
+    <span class="sr-only">{count === 1 ? "view" : "views"}</span>
   </>
 );
 
-export const RowTime: FC<{ date: Date; now: Date }> = ({ date, now }) => <>{timeAgo(date, now)}</>;
+export const RowTime: FC<{ date: Date; now: Date }> = ({ date, now }) => (
+  <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+    {timeAgo(date, now)}
+  </time>
+);

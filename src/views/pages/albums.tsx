@@ -11,7 +11,8 @@ import {
 } from "@/components/icons";
 import { Kbd } from "@/components/kbd";
 import { KindBadge } from "@/components/kind-badge";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { LinkButton } from "@/components/link-button";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   EmptyState,
@@ -47,34 +48,27 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
 }) => (
   <Layout title="Albums" authed active="albums">
     <PageHero
-      size="sm"
-      eyebrow="Albums"
-      title={
-        <>
-          Show the <HeroIt>good ones</HeroIt>
-        </>
-      }
-      lede="Photo albums with full-size views and original downloads"
+      title="Albums"
+      lede="Share full-size photos and let visitors download the originals."
       cta={
-        <a href="/admin/new/album">
+        <LinkButton href="/admin/new/album">
           <PlusIcon /> New album
-        </a>
+        </LinkButton>
       }
-    >
-      <PanelSearch basePath="/admin/albums" q={meta.q} placeholder="Search slug or title…" />
-    </PageHero>
+    />
 
     <ShareList>
-      <ShareListHead title="Your albums" count={meta.total} noun="album" matching={meta.q} />
+      <ShareListHead title="Your albums" count={meta.total} noun="album" matching={meta.q}>
+        <PanelSearch basePath="/admin/albums" q={meta.q} placeholder="Search slug or title…" />
+      </ShareListHead>
 
       {rows.map((r) => {
         const url = fullUrl("album", r.slug);
         const expired = !!(r.expiresAt && r.expiresAt <= now);
         return (
           <ShareRow
-            expired={expired}
-            wideActions
-            badge={<KindBadge kind="album" />}
+            status={expired ? "Expired" : undefined}
+            badge={r.cover ? null : <KindBadge kind="album" />}
             body={
               <RowBody
                 href={`/admin/albums/${r.id}`}
@@ -82,7 +76,6 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
                 label={r.title}
                 prefix="/a/"
                 slug={r.slug}
-                slugSuffix={expired ? " · expired" : undefined}
                 thumb={r.cover}
               />
             }

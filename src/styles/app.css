@@ -1,39 +1,72 @@
 @import "tailwindcss";
-
 @source "../**/*.{ts,tsx}";
 
-/* Cross-document view transitions — smooth crossfade between SSR pages. */
-@view-transition {
-  navigation: auto;
+@custom-variant short (@media (max-height: 480px));
+@custom-variant compact (@media (480px < height <= 650px));
+
+@font-face {
+  font-family: "DM Sans";
+  src: url("/static/fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: Fraunces;
+  src: url("/static/fonts/fraunces.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Fraunces;
+  src: url("/static/fonts/fraunces-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
 }
 
 @theme {
-  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-display: "DM Serif Display", Georgia, serif;
-  --font-mono: "DM Mono", "SF Mono", "Fira Code", monospace;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-display: Fraunces, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --color-bg: #f8f8f5;
+  --color-bg-card: #fff;
+  --color-bg-sunken: #f3f4f7;
+  --color-paper: #fdedd8;
+  --color-text: #122445;
+  --color-text-muted: #506079;
+  --color-text-soft: #606e83;
+  --color-primary: #214ecb;
+  --color-primary-hover: #153da8;
+  --color-primary-light: #e9efff;
+  --color-secondary: #6948be;
+  --color-accent-amber: #9b520d;
+  --color-accent-rose: #b03762;
+  --color-accent-teal: #0b727d;
+  --color-border: #dfe3e9;
+  --color-border-hover: #adb9cc;
+  --color-muted-bg: #edf0f4;
+  --color-success: #107349;
+  --color-danger: #bf313b;
+  --color-code-inline-bg: #eef2fa;
+  --color-code-inline-text: #1e44a2;
+  --shadow-paper: 0 2px 4px #15265005, 0 6px 24px #15265004;
+}
 
-  /* Warm light theme with blue accent */
-  --color-bg: hsl(40 30% 96%);
-  --color-bg-card: hsl(0 0% 100%);
-  --color-bg-sunken: hsl(40 25% 93%);
-  --color-text: hsl(220 20% 12%);
-  --color-text-muted: hsl(220 10% 46%);
-  --color-text-soft: hsl(220 10% 62%);
-  --color-primary: hsl(215 65% 50%);
-  --color-primary-hover: hsl(215 65% 42%);
-  --color-primary-light: hsl(215 65% 95%);
-  --color-secondary: hsl(250 55% 55%);
-  --color-accent-amber: hsl(35 80% 50%);
-  --color-accent-rose: hsl(345 70% 55%);
-  --color-accent-teal: hsl(180 50% 40%);
-  --color-border: hsl(40 15% 88%);
-  --color-border-hover: hsl(40 15% 75%);
-  --color-muted-bg: hsl(40 15% 93%);
-  --color-success: hsl(150 55% 40%);
-  --color-danger: hsl(0 65% 50%);
-
-  --color-code-bg: hsl(220 15% 15%);
-  --color-code-text: hsl(220 10% 90%);
-  --color-code-inline-bg: hsl(215 30% 93%);
-  --color-code-inline-text: hsl(215 65% 40%);
+@layer base {
+  html { scroll-padding-top: 6rem; }
+  :focus-visible, label:has(input.sr-only:focus-visible), label:has(+ input.sr-only:focus-visible) {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+  :where(a, button, summary, input, textarea) {
+    transition: color .16s, background-color .16s, border-color .16s, box-shadow .16s;
+  }
+  :where(h1, h2, h3) { text-wrap: balance; }
+  :where(input, textarea, fieldset) { min-width: 0; }
+  @media (max-width: 40rem) {
+    input:not([type=checkbox], [type=radio]), textarea { font-size: 1rem !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
 }

@@ -19,7 +19,7 @@ export type PollFormValues = {
   options: { id?: string; content: string }[];
 };
 
-const OPTION_CARD = `${cls.card} flex items-start gap-2 p-3`;
+const OPTION_CARD = "flex items-start gap-2";
 
 const OptionInput: FC<{ index: number; id?: string; content: string }> = ({
   index,
@@ -31,7 +31,7 @@ const OptionInput: FC<{ index: number; id?: string; content: string }> = ({
     <Textarea
       name={`options[${index}][content]`}
       rows={2}
-      placeholder="Option — Markdown or HTML, e.g. [Go-karting](https://…)"
+      placeholder="Option — Markdown or HTML"
       aria-label={`Option ${index + 1}`}
     >
       {content}
@@ -55,7 +55,7 @@ export const PollForm: FC<{ values: PollFormValues; error?: string }> = ({ value
       title={editing ? "Edit poll" : "New poll"}
       active="polls"
       eyebrow={editing ? "Edit · Polls" : "Create · Polls"}
-      lede="Options take Markdown or raw HTML — links, images, whatever helps people choose."
+      lede="Use Markdown or HTML to add links and images to your options."
       wide
     >
       <form

@@ -15,9 +15,9 @@ export const FormPage: FC<{
   children: any;
 }> = ({ title, active, eyebrow, lede, wide, children }) => (
   <Layout title={title} authed active={active}>
-    <PageHero size="sm" eyebrow={eyebrow ?? "Create"} title={title} lede={lede} />
     <div class={wide ? "mx-auto max-w-3xl" : "mx-auto max-w-xl"}>
-      <Card class="p-7">{children}</Card>
+      <PageHero eyebrow={eyebrow ?? "Create"} title={title} lede={lede} />
+      <Card class="p-4 sm:p-7">{children}</Card>
     </div>
   </Layout>
 );

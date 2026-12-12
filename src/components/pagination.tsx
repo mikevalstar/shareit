@@ -1,8 +1,5 @@
 import type { FC } from "hono/jsx";
-import { Button } from "./button";
 import { SearchIcon, XIcon } from "./icons";
-import { Input } from "./input";
-import { LinkButton } from "./link-button";
 
 export type PageMetaView = {
   page: number;
@@ -21,74 +18,49 @@ function pageHref(basePath: string, page: number, q: string): string {
   return qs ? `${basePath}?${qs}` : basePath;
 }
 
-/* Pill-shaped search embedded directly in the panel. */
-export const PanelSearch: FC<{ basePath: string; q: string; placeholder?: string }> = ({
+export const PanelSearch: FC<{ basePath: string; q: string; placeholder: string }> = ({
   basePath,
   q,
   placeholder,
 }) => (
-  <form
-    method="get"
-    action={basePath}
-    class="mt-6 flex max-w-[26rem] items-center gap-2 rounded-full bg-white/95 py-1.5 pl-4 pr-1.5"
-  >
-    <SearchIcon size={16} />
-    <input
-      type="search"
-      name="q"
-      value={q}
-      placeholder={placeholder ?? "Search…"}
-      autocomplete="off"
-      class="flex-1 border-0 bg-transparent font-sans text-sm text-(--color-text) outline-none placeholder:text-(--color-text-soft)"
-    />
-    {q && (
-      <a href={basePath} class="px-2 text-sm text-(--color-text-muted)" title="Clear">
-        <XIcon size={14} />
-      </a>
-    )}
-    <button
-      type="submit"
-      class="cursor-pointer rounded-full border-0 bg-(--color-primary) px-4 py-1.5 text-sm font-medium text-white"
+  <search>
+    <form
+      method="get"
+      action={basePath}
+      class="flex w-full items-center rounded-xl border border-border bg-bg-sunken/60 text-text-muted focus-within:border-primary focus-within:ring-3 focus-within:ring-primary-light sm:w-72"
     >
-      Filter
-    </button>
-  </form>
-);
-
-export const FilterRow: FC<{
-  basePath: string;
-  q: string;
-  placeholder?: string;
-  total: number;
-  noun: string;
-}> = ({ basePath, q, placeholder, total, noun }) => (
-  <form method="get" action={basePath} class="mb-2 flex flex-wrap items-center gap-3 px-1 py-3">
-    <Input
-      type="search"
-      name="q"
-      value={q}
-      placeholder={placeholder ?? "Search…"}
-      class="w-[min(22rem,100%)]"
-      autocomplete="off"
-    />
-    <Button type="submit" size="sm">
-      Filter
-    </Button>
-    {q && (
-      <LinkButton href={basePath} variant="ghost" size="sm">
-        Clear
-      </LinkButton>
-    )}
-    <span class="ml-auto text-sm text-(--color-text-soft)">
-      {total} {total === 1 ? noun : `${noun}s`}
-      {q && " match"}
-    </span>
-  </form>
+      <button
+        type="submit"
+        aria-label="Search"
+        class="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg hover:text-primary"
+      >
+        <SearchIcon size={17} />
+      </button>
+      <input
+        type="search"
+        aria-label={placeholder}
+        name="q"
+        value={q}
+        placeholder={placeholder}
+        autocomplete="off"
+        class="min-w-0 flex-1 bg-transparent py-2 pr-2 text-sm text-text outline-none placeholder:text-text-soft"
+      />
+      {q && (
+        <a
+          href={basePath}
+          class="grid size-10 place-items-center rounded-lg hover:text-primary"
+          aria-label="Clear search"
+        >
+          <XIcon size={16} />
+        </a>
+      )}
+    </form>
+  </search>
 );
 
 const PAGE_LINK =
-  "inline-flex min-w-8 items-center justify-center rounded-md border border-(--color-border) bg-(--color-bg-card) px-2.5 py-1.5 text-(--color-text) no-underline tabular-nums transition-colors";
-const PAGE_LINK_HOVER = "hover:bg-(--color-bg-sunken)";
+  "inline-flex min-w-8 items-center justify-center rounded-md border px-2.5 py-2 no-underline tabular-nums transition-colors";
+const PAGE_LINK_HOVER = "border-border bg-white text-text hover:bg-bg-sunken";
 const PAGE_LINK_ACTIVE = "bg-(--color-primary) border-(--color-primary) text-white";
 const PAGE_LINK_DISABLED =
   "inline-flex min-w-8 items-center justify-center rounded-md border border-transparent bg-transparent px-2.5 py-1.5 text-(--color-text-soft) tabular-nums cursor-default";
@@ -107,7 +79,7 @@ export const Pagination: FC<{ meta: PageMetaView }> = ({ meta }) => {
       <span class="tabular-nums text-(--color-text-muted)">
         {start}–{end} of {total}
       </span>
-      <div class="inline-flex items-center gap-1">
+      <div class="inline-flex flex-wrap items-center gap-1 max-sm:[&>*:not(:first-child,:last-child,[aria-current])]:hidden">
         <PageLink basePath={basePath} page={page - 1} q={q} disabled={page <= 1} label="‹ Prev" />
         {window.map((p) =>
           p === "…" ? (

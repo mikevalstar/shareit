@@ -1,10 +1,16 @@
 import type { FC } from "hono/jsx";
 
-const CHART =
-  "font-['Datatype',monospace] font-normal text-2xl leading-none text-(--color-primary) [letter-spacing:0] [font-variant-ligatures:contextual_discretionary-ligatures] [font-feature-settings:'calt'_on,'liga'_on,'dlig'_on] whitespace-nowrap";
-
 export const Sparkline: FC<{ values: number[] }> = ({ values }) => {
   const max = Math.max(...values, 1);
-  const norm = values.map((v) => Math.max(Math.round((v / max) * 100), 5));
-  return <span class={CHART}>{`{b:${norm.join(",")}}`}</span>;
+  const label = `Daily views over the last ${values.length} days: ${values.join(", ")}`;
+  return (
+    <span role="img" aria-label={label} title={label} class="flex h-6 items-end gap-[3px]">
+      {values.map((v) => (
+        <span
+          class={`w-1.5 rounded-sm ${v ? "bg-primary/65" : "bg-border-hover/75"}`}
+          style={`height:max(3px, ${(v / max) * 100}%)`}
+        />
+      ))}
+    </span>
+  );
 };

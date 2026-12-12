@@ -2,6 +2,7 @@ import type { FC } from "hono/jsx";
 import { Card } from "@/components/card";
 import { cls } from "@/components/cls";
 import { DownloadIcon, ImageIcon, PencilIcon } from "@/components/icons";
+import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { formatNumber, timeAgo } from "@/lib/format";
 import { Layout } from "@/views/layout";
@@ -27,7 +28,6 @@ export const PollResults: FC<PollResultsProps> = (p) => {
   return (
     <Layout title={`Results · ${p.title}`} authed active="polls">
       <PageHero
-        size="sm"
         eyebrow={`Results · /poll/${p.slug}`}
         title={p.title}
         lede={
@@ -38,25 +38,28 @@ export const PollResults: FC<PollResultsProps> = (p) => {
         }
         cta={
           <>
-            <a href={`/admin/polls/${p.id}/results.png`} download={`${p.slug}-results.png`}>
+            <LinkButton
+              href={`/admin/polls/${p.id}/results.png`}
+              download={`${p.slug}-results.png`}
+            >
               <ImageIcon /> Results image
-            </a>
-            <a class="ghost" href={`/admin/polls/${p.id}/results.csv`}>
+            </LinkButton>
+            <LinkButton variant="ghost" href={`/admin/polls/${p.id}/results.csv`}>
               <DownloadIcon /> CSV
-            </a>
-            <a class="ghost" href={`/poll/${p.slug}`}>
+            </LinkButton>
+            <LinkButton variant="ghost" href={`/poll/${p.slug}`}>
               Open poll
-            </a>
-            <a class="ghost" href={`/admin/polls/${p.id}/edit`}>
+            </LinkButton>
+            <LinkButton variant="ghost" href={`/admin/polls/${p.id}/edit`}>
               <PencilIcon /> Edit
-            </a>
+            </LinkButton>
           </>
         }
       />
 
-      <div class="mx-auto grid max-w-[1400px] gap-6 lg:grid-cols-[1fr_1.2fr]">
-        <Card flat class="overflow-hidden">
-          <table class="w-full text-sm">
+      <div class="mx-auto grid max-w-[1400px] gap-6 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <Card class="overflow-x-auto">
+          <table class="w-full min-w-72 text-sm">
             <thead>
               <tr>
                 <th class={TH}>#</th>
@@ -81,8 +84,8 @@ export const PollResults: FC<PollResultsProps> = (p) => {
           </table>
         </Card>
 
-        <Card flat class="overflow-hidden">
-          <table class="w-full text-sm">
+        <Card class="overflow-x-auto">
+          <table class="w-full min-w-72 text-sm">
             <thead>
               <tr>
                 <th class={TH}>Voter</th>

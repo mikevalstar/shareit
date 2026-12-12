@@ -375,7 +375,7 @@ albumPublic.get("/a/:slug", async (c) => {
         title: album.title,
         description:
           (album.description ? plainText(album.description) : null)?.slice(0, 300) ??
-          `${photos.length} photos${range ? ` · ${range}` : ""}`,
+          `${photos.length} photo${photos.length === 1 ? "" : "s"}${range ? ` · ${range}` : ""}`,
         url: fullUrl("album", album.slug),
         ...(cover && {
           image: `${siteUrl}${photoUrls(album.slug, cover.id).display}`,

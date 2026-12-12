@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { eventStatsForKind } from "@/lib/analytics";
 import { isAuthed, requireAuth } from "@/lib/auth";
 import { newId, newSlug } from "@/lib/ids";
+import { renderSnippetCard } from "@/lib/og-image";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { track } from "@/lib/track";
 import { NewSnippet, type SnippetRow, Snippets, SnippetView } from "@/views/pages";
@@ -143,9 +144,8 @@ snippetsAdmin.post("/snippets/:id/expire", (c) => {
 
 export const snippetPublic = new Hono();
 
-snippetPublic.get("/s/:slug", async (c) => {
-  const slug = c.req.param("slug");
-  const snip = db
+function liveSnippet(slug: string) {
+  return db
     .select()
     .from(schema.snippets)
     .where(
@@ -155,6 +155,23 @@ snippetPublic.get("/s/:slug", async (c) => {
       ),
     )
     .get();
+}
+
+snippetPublic.get("/s/:slug/og.png", async (c) => {
+  const snip = liveSnippet(c.req.param("slug"));
+  if (!snip) return c.notFound();
+  const count =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.snippetFiles)
+      .where(eq(schema.snippetFiles.snippetId, snip.id))
+      .get()?.n ?? 0;
+  const png = await renderSnippetCard(snip.title || "Untitled snippet", count);
+  return c.body(png, 200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=300" });
+});
+
+snippetPublic.get("/s/:slug", async (c) => {
+  const snip = liveSnippet(c.req.param("slug"));
   if (!snip) return c.notFound();
   const files = db
     .select()

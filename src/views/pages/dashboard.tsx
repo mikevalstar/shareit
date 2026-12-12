@@ -1,10 +1,18 @@
 import type { FC } from "hono/jsx";
+import { Flight } from "@/components/brand-mark";
+import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
 import { IconButton } from "@/components/icon-button";
-import { ArrowUpRightIcon, CopyIcon, PlusIcon } from "@/components/icons";
+import {
+  ArrowUpRightIcon,
+  CopyIcon,
+  PlusIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
+  XIcon,
+} from "@/components/icons";
 import { KindBadge } from "@/components/kind-badge";
-import { HeroIt, PageHero, PanelBars } from "@/components/page-hero";
-import { FilterRow, type PageMetaView, Pagination } from "@/components/pagination";
+import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   EmptyState,
   RowBody,
@@ -17,6 +25,7 @@ import {
 import { Sparkline } from "@/components/sparkline";
 import { fullUrl } from "@/lib/config";
 import { formatNumber, publicUrl } from "@/lib/format";
+import { staticUrl } from "@/lib/static-url";
 import { Layout } from "@/views/layout";
 
 type AdminListItem = {
@@ -28,10 +37,16 @@ type AdminListItem = {
   spark: number[];
 };
 
-const SIDE_CELL = "border-r border-white/20 px-4 py-3.5 last:border-r-0";
-const SIDE_LABEL = "font-mono text-[0.65rem] uppercase tracking-[0.14em] opacity-75";
-const SIDE_VALUE =
-  "mt-1 font-display text-[1.85rem] leading-none [font-variant-numeric:tabular-nums_lining-nums]";
+const LAKE = await staticUrl("lake.webp");
+
+const shortcuts = [
+  ["shortlink", "New link", "/admin/links", "links"],
+  ["file", "Upload file", "/admin/files", "files"],
+  ["snippet", "New snippet", "/admin/new/snippet", "snippets"],
+  ["plan", "Publish a plan", "/admin/plans", "plans"],
+  ["poll", "New poll", "/admin/new/poll", "polls"],
+  ["album", "New album", "/admin/new/album", "albums"],
+] as const;
 
 export const Dashboard: FC<{
   items: AdminListItem[];
@@ -50,99 +65,116 @@ export const Dashboard: FC<{
 }> = ({ items, stats, trend, days30, meta }) => {
   const delta = deltaPct(trend.thisWeek, trend.lastWeek);
   const now = new Date();
+  const total = shortcuts.reduce((sum, [, , , key]) => sum + stats[key], 0);
+  const max = Math.max(1, ...days30);
+  const days = days30.map((count, i) => {
+    const date = new Date(now.getTime() - (days30.length - 1 - i) * 86400000);
+    return {
+      count,
+      label: date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }),
+    };
+  });
   return (
     <Layout title="Dashboard" authed active="dashboard">
-      <PageHero
-        eyebrow={`Dashboard`}
-        title={
-          <>
-            Your <HeroIt>shares</HeroIt>
-          </>
-        }
-        lede={<>{formatNumber(stats.events)} clicks, downloads and reads.</>}
-        cta={
-          <>
-            <a href="/admin/links">
-              <PlusIcon /> New link
-            </a>
-            <a class="ghost" href="/admin/files">
-              <PlusIcon /> File
-            </a>
-            <a class="ghost" href="/admin/snippets">
-              <PlusIcon /> Snippet
-            </a>
-            <a class="ghost" href="/admin/new/poll">
-              <PlusIcon /> Poll
-            </a>
-            <a class="ghost" href="/admin/new/album">
-              <PlusIcon /> Album
-            </a>
-            <a class="ghost" href="/admin/plans">
-              Plans
-            </a>
-          </>
-        }
-        side={
-          <div class="grid auto-rows-auto gap-6">
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(0,1fr))] overflow-hidden rounded-[0.85rem] border border-white/20 bg-white/5">
-              <div class={SIDE_CELL}>
-                <div class={SIDE_LABEL}>Links</div>
-                <div class={SIDE_VALUE}>{stats.links}</div>
-              </div>
-              <div class={SIDE_CELL}>
-                <div class={SIDE_LABEL}>Files</div>
-                <div class={SIDE_VALUE}>{stats.files}</div>
-              </div>
-              <div class={SIDE_CELL}>
-                <div class={SIDE_LABEL}>Snippets</div>
-                <div class={SIDE_VALUE}>{stats.snippets}</div>
-              </div>
-              <div class={SIDE_CELL}>
-                <div class={SIDE_LABEL}>Plans</div>
-                <div class={SIDE_VALUE}>{stats.plans}</div>
-              </div>
-              <div class={SIDE_CELL}>
-                <div class={SIDE_LABEL}>Polls</div>
-                <div class={SIDE_VALUE}>{stats.polls}</div>
-              </div>
-              <div class={SIDE_CELL}>
-                <div class={SIDE_LABEL}>Albums</div>
-                <div class={SIDE_VALUE}>{stats.albums}</div>
-              </div>
+      <div class="mb-6 grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[1.6fr_1fr] xl:grid-cols-[1.85fr_1fr]">
+        <header class="relative isolate overflow-hidden rounded-3xl bg-paper px-6 py-8 lg:px-10 lg:py-10">
+          <img
+            src={LAKE}
+            alt=""
+            class="absolute inset-0 -z-10 size-full object-cover object-right-bottom mask-l-from-30% mask-l-to-70% max-sm:mask-l-from-10% max-sm:mask-l-to-65%"
+          />
+          <Flight class="top-4 right-[14%] hidden w-[23%] lg:block" />
+          <h1 class="font-display text-[clamp(2.6rem,5vw,4.25rem)] font-[470] leading-[1.05] tracking-[-.03em]">
+            Your <em class="text-primary">shares</em>
+          </h1>
+          <p class="mt-2 text-sm font-medium text-text sm:text-base">
+            {formatNumber(total)} {total === 1 ? "item" : "items"} · {formatNumber(stats.events)}{" "}
+            total views
+          </p>
+          <Button class="mt-6" popovertarget="new-share">
+            <PlusIcon size={18} /> New share
+          </Button>
+        </header>
+        <section class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-4 sm:flex sm:flex-col sm:items-stretch sm:justify-between rounded-3xl border border-border bg-white p-5 shadow-paper sm:p-7">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 sm:justify-between">
+            <h2 class="text-sm max-sm:text-xs font-medium text-text-muted max-sm:w-full">
+              Views · Last 7 days
+            </h2>
+            {delta !== 0 && trend.lastWeek > 0 && (
+              <span
+                class={`inline-flex max-sm:order-[-1] items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${delta > 0 ? "bg-emerald-50 text-success" : "bg-rose-50 text-danger"}`}
+                title="Change from the previous 7 days"
+              >
+                {delta > 0 ? <TrendingUpIcon size={14} /> : <TrendingDownIcon size={14} />}{" "}
+                {delta > 0 ? "+" : ""}
+                {delta}%
+              </span>
+            )}
+            <p class="max-sm:order-[-2] sm:w-full text-3xl sm:text-4xl font-semibold tracking-[-.04em] tabular-nums">
+              {formatNumber(trend.thisWeek)}
+            </p>
+          </div>
+          <div>
+            <div
+              class="flex h-12 items-end gap-0.5 sm:h-16 sm:gap-1"
+              role="img"
+              aria-label={`Daily views for the last 30 days: ${days30.join(", ")}`}
+            >
+              {days.map(({ count, label }, i) => (
+                <span
+                  class={`flex-1 rounded-sm hover:bg-text ${count === 0 ? "bg-border" : i >= days.length - 7 ? "bg-primary" : "bg-[#afc7fa]"}`}
+                  style={`height:max(3px, ${(count / max) * 100}%)`}
+                  title={`${label} · ${formatNumber(count)} ${count === 1 ? "view" : "views"}`}
+                />
+              ))}
             </div>
-            <div>
-              <div class="flex flex-wrap items-baseline gap-3.5">
-                <span class="font-display text-[3.25rem] leading-none [font-variant-numeric:tabular-nums_lining-nums]">
-                  {formatNumber(trend.thisWeek)}
-                </span>
-                <span class="font-mono text-[0.78rem] opacity-85">
-                  views, last 7 days
-                  {delta !== 0 && (
-                    <>
-                      {" "}
-                      <span class={delta > 0 ? "text-[hsl(150_75%_80%)]" : "text-[hsl(0_90%_80%)]"}>
-                        {delta > 0 ? "▲" : "▼"} {Math.abs(delta)}%
-                      </span>
-                    </>
-                  )}
-                </span>
-              </div>
-              <PanelBars values={days30} />
+            <div class="mt-2 flex justify-center sm:justify-between text-xs text-text-soft">
+              <span class="hidden sm:inline">{days[0]?.label}</span>
+              <span>Last 30 days</span>
+              <span class="hidden sm:inline">Today</span>
             </div>
           </div>
-        }
-      />
+        </section>
+      </div>
+
+      <div
+        popover="auto"
+        id="new-share"
+        role="dialog"
+        aria-labelledby="new-share-title"
+        class="fixed inset-0 m-auto max-h-[90dvh] w-[min(26rem,calc(100%_-_2rem))] overflow-y-auto rounded-3xl border border-border bg-white p-3 text-text shadow-xl backdrop:bg-text/35 backdrop:backdrop-blur-xs"
+      >
+        <div class="mb-2 flex items-center justify-between px-3 pt-2">
+          <h2 class="font-display text-3xl tracking-tight" id="new-share-title">
+            New share
+          </h2>
+          <IconButton
+            type="button"
+            popovertarget="new-share"
+            popovertargetaction="hide"
+            aria-label="Close"
+          >
+            <XIcon size={18} />
+          </IconButton>
+        </div>
+        {shortcuts.map(([kind, label, href, key]) => (
+          <a
+            class="flex items-center gap-3 rounded-xl px-3 py-2 font-semibold hover:bg-bg-sunken hover:text-primary"
+            href={href}
+          >
+            <KindBadge kind={kind} />
+            {label}
+            <span class="ml-auto text-sm font-normal text-text-muted">
+              {formatNumber(stats[key])} shared
+            </span>
+          </a>
+        ))}
+      </div>
 
       <ShareList>
-        <ShareListHead title="Recent shares" count={meta.total} noun="item" />
-
-        <FilterRow
-          basePath="/admin"
-          q={meta.q}
-          placeholder="Search links, files, snippets, plans, polls, albums…"
-          total={meta.total}
-          noun="item"
-        />
+        <ShareListHead title="Recent shares" count={meta.total} noun="item" matching={meta.q}>
+          <PanelSearch basePath="/admin" q={meta.q} placeholder="Search all shares…" />
+        </ShareListHead>
 
         {items.map((it) => {
           const url = fullUrl(it.kind, it.slug);
@@ -190,7 +222,7 @@ export const Dashboard: FC<{
           <EmptyState title={meta.q ? "No matches" : "Nothing here yet"}>
             {meta.q
               ? "Try a different search term, or clear the filter."
-              : "Create your first link, file, snippet, or plan from the buttons above."}
+              : "Choose “New share” to share your first link, file, or snippet."}
           </EmptyState>
         )}
         <Pagination meta={meta} />

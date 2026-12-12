@@ -8,7 +8,7 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
 
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).
 - **Files** at `/f/<slug>` — uploads stored on disk, downloads tracked.
-- **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted via highlight.js.
+- **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted with Shiki. Visitors can wrap long lines and copy individual files. Link previews show the title and file count.
 - **Inbox** at `/inbox` — a public file drop with private admin downloads.
 - **Plans** at `/p/<slug>.html` — HTML documents pushed by API and updated in place.
 - **Polls** at `/poll/<slug>` — single- or multi-choice, Markdown/HTML options, results that update live.
@@ -17,12 +17,13 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
   a generated preview image. The admin gets per-voter results, a CSV export, and a ranked
   results image for announcing the winner.
 - **Albums** at `/a/<slug>` — drag a folder of photos onto the album page to upload them. Each
-  photo gets a WebP thumbnail for the justified grid and a 2560px JPEG for viewing; the original
+  photo gets a WebP thumbnail for the gallery and a 2560px JPEG for viewing. The original
   is kept untouched (EXIF included) for download. Photo pages show camera, lens, exposure, and
-  GPS when present. Ordered by capture time, drag to reorder. Visitors can download one original
+  GPS when present. Visitors can switch between original proportions and square crops.
+  Photos start in capture order and the owner can drag to reorder them. Visitors can download one original
   or the whole album as a streamed zip.
 - Single-user admin (argon2 password from env, cookie sessions).
-- Tailwind v4, dark-mode by default.
+- Responsive Tailwind v4 interface with locally hosted DM Sans and Fraunces fonts.
 
 ## Setup
 
@@ -47,7 +48,7 @@ Visit `http://localhost:3213`, log in, and start sharing.
 
 | Path                     | Purpose                          |
 | ------------------------ | -------------------------------- |
-| `/`                      | Landing                          |
+| `/`                      | Landing with inbox and sign-in links |
 | `/login`                 | Admin login                      |
 | `/admin`                 | Dashboard with view counts       |
 | `/admin/links`           | Manage short links + create inline |
@@ -64,6 +65,7 @@ Visit `http://localhost:3213`, log in, and start sharing.
 | `/:slug`                 | Public short URL redirect        |
 | `/f/:slug`               | Public file download             |
 | `/s/:slug`               | Public snippet view              |
+| `/s/:slug/og.png`        | Generated snippet preview image  |
 | `/p/:slug.html`          | Public HTML plan                 |
 | `/poll/:slug`            | Public poll (view + vote)        |
 | `/poll/:slug/og.png`     | Generated link-preview image     |
@@ -166,4 +168,4 @@ Run `bun run db:migrate` after pulling schema changes.
   cookie lifetime at 400 days. Different browsers/devices (e.g. Slack's in-app browser vs.
   desktop) are different voters — the name field is what makes duplicates visible.
 
-- Sparklines on the Links page are rendered via the [Datatype font](https://franktisellano.github.io/datatype/) — a font that turns `{l:1,2,3,…}` ligatures into inline line/bar/pie charts. Loaded from Google Fonts; no JS required.
+- Share lists show the last seven days of activity using server-rendered bars. The dashboard shows 30 days with the latest seven highlighted.

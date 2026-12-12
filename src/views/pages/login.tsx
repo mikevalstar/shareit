@@ -1,53 +1,44 @@
 import type { FC } from "hono/jsx";
+import { ArrowRight } from "lucide-static";
+import { Brand } from "@/components/brand-mark";
 import { Button } from "@/components/button";
-import { Card } from "@/components/card";
+import { FormError } from "@/components/form-page";
+import { Icon } from "@/components/icons";
 import { Input } from "@/components/input";
 import { Label } from "@/components/label";
-import { HeroIt, PageHero } from "@/components/page-hero";
 import { Layout } from "@/views/layout";
 
 export const Login: FC<{ error?: string }> = ({ error }) => (
-  <Layout title="Login">
-    <PageHero
-      size="sm"
-      eyebrow="Admin access"
-      title={
-        <>
-          Welcome <HeroIt>back.</HeroIt>
-        </>
-      }
-      lede="Enter your password to manage your shares."
-    />
-
-    <div class="mx-auto max-w-md">
-      <form method="post" action="/login">
-        <Card class="space-y-5 p-7">
-          <div>
-            <Label for="password">Password</Label>
-            <Input
-              id="password"
-              type="password"
-              name="password"
-              placeholder="••••••••"
-              autofocus
-              required
-            />
-          </div>
-          {error && (
-            <p class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-          <Button type="submit" full>
-            Sign in
-          </Button>
-        </Card>
+  <Layout title="Sign in" scenic>
+    <div class="mx-auto my-auto w-full max-w-[26rem] pt-8 pb-[16svh]">
+      <div class="mb-7 flex justify-center">
+        <Brand />
+      </div>
+      <form
+        method="post"
+        action="/login"
+        class="space-y-6 rounded-3xl border border-text/10 bg-white p-6 shadow-xl shadow-text/10 sm:p-9"
+      >
+        <h1 class="text-center font-display text-[2.55rem] leading-tight tracking-[-.05em]">
+          Welcome <em class="text-primary">back.</em>
+        </h1>
+        <div>
+          <Label for="password">Password</Label>
+          <Input
+            id="password"
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            placeholder="Enter your password"
+            autofocus
+            required
+          />
+        </div>
+        {error && <FormError>{error}</FormError>}
+        <Button type="submit" full>
+          Sign in <Icon svg={ArrowRight} size={18} />
+        </Button>
       </form>
-
-      <p class="mt-6 text-center text-xs text-(--color-text-soft)">
-        Password is configured via{" "}
-        <code class="font-mono text-(--color-code-inline-text)">ADMIN_PASSWORD_HASH</code>.
-      </p>
     </div>
   </Layout>
 );

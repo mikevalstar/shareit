@@ -1,8 +1,9 @@
 import type { FC } from "hono/jsx";
 import { IconButton } from "@/components/icon-button";
-import { ArrowUpRightIcon, TrashIcon } from "@/components/icons";
+import { ArrowUpRightIcon, DownloadIcon, TrashIcon } from "@/components/icons";
 import { KindBadge } from "@/components/kind-badge";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { LinkButton } from "@/components/link-button";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   EmptyState,
@@ -34,28 +35,23 @@ export const Inbox: FC<{
 }> = ({ rows, now, meta, unread }) => (
   <Layout title="Inbox" authed active="inbox">
     <PageHero
-      size="sm"
-      eyebrow="Inbox"
-      title={
-        <>
-          Things people <HeroIt>sent you.</HeroIt>
-        </>
+      title="Inbox"
+      cta={
+        <LinkButton href="/inbox">
+          <ArrowUpRightIcon /> Open file drop
+        </LinkButton>
       }
       lede={
         unread > 0
-          ? `${unread} unread · public dropbox at /inbox`
-          : "Anyone can drop a file at /inbox. Only you see them here."
+          ? `${unread} unread · Only you can see these files.`
+          : "Files sent to you through your public file drop."
       }
-    >
-      <PanelSearch
-        basePath="/admin/inbox"
-        q={meta.q}
-        placeholder="Search filename, note, or mime…"
-      />
-    </PageHero>
+    />
 
     <ShareList>
-      <ShareListHead title="Received" count={meta.total} noun="item" matching={meta.q} />
+      <ShareListHead title="Received" count={meta.total} noun="item" matching={meta.q}>
+        <PanelSearch basePath="/admin/inbox" q={meta.q} placeholder="Search inbox…" />
+      </ShareListHead>
 
       {rows.map((r) => (
         <ShareRow
@@ -67,7 +63,6 @@ export const Inbox: FC<{
               label={r.filename}
               prefix=""
               slug={r.ip ? `from ${r.ip}` : "from unknown"}
-              slugSuffix={r.readAt ? "" : " · new"}
               sub={r.note}
             />
           }
@@ -89,7 +84,7 @@ export const Inbox: FC<{
                 title="Download"
                 aria-label="Download"
               >
-                <ArrowUpRightIcon />
+                <DownloadIcon />
               </IconButton>
               <form method="post" action={`/admin/inbox/${r.id}/delete`}>
                 <IconButton type="submit" title="Delete" aria-label="Delete">

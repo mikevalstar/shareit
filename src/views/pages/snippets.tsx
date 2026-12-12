@@ -4,7 +4,8 @@ import { IconButton } from "@/components/icon-button";
 import { ArrowUpRightIcon, CopyIcon, PlusIcon, RotateIcon, TrashIcon } from "@/components/icons";
 import { Kbd } from "@/components/kbd";
 import { KindBadge } from "@/components/kind-badge";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { LinkButton } from "@/components/link-button";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   EmptyState,
@@ -37,36 +38,26 @@ export const Snippets: FC<{
 }> = ({ rows, now, meta }) => (
   <Layout title="Snippets" authed active="snippets">
     <PageHero
-      size="sm"
-      eyebrow="Snippets"
-      title={
-        <>
-          Paste file <HeroIt>share it</HeroIt>
-        </>
-      }
-      lede="Multi-file snippets with Shiki syntax highlighting"
+      title="Snippets"
+      lede="Share one or more files with syntax highlighting."
       cta={
-        <a href="/admin/new/snippet">
+        <LinkButton href="/admin/new/snippet">
           <PlusIcon /> New snippet
-        </a>
+        </LinkButton>
       }
-    >
-      <PanelSearch
-        basePath="/admin/snippets"
-        q={meta.q}
-        placeholder="Search slug, title, or description…"
-      />
-    </PageHero>
+    />
 
     <ShareList>
-      <ShareListHead title="Your snippets" count={meta.total} noun="snippet" matching={meta.q} />
+      <ShareListHead title="Your snippets" count={meta.total} noun="snippet" matching={meta.q}>
+        <PanelSearch basePath="/admin/snippets" q={meta.q} placeholder="Search snippets…" />
+      </ShareListHead>
 
       {rows.map((r) => {
         const url = fullUrl("snippet", r.slug);
         const expired = !!(r.expiresAt && r.expiresAt <= now);
         return (
           <ShareRow
-            expired={expired}
+            status={expired ? "Expired" : undefined}
             badge={<KindBadge kind="snippet" />}
             body={
               <RowBody
@@ -75,7 +66,6 @@ export const Snippets: FC<{
                 label={r.title ?? "Untitled snippet"}
                 prefix="/s/"
                 slug={r.slug}
-                slugSuffix={expired ? " · expired" : ""}
               />
             }
             meta={`${r.fileCount} file${r.fileCount === 1 ? "" : "s"}`}

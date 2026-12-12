@@ -12,7 +12,8 @@ import {
 } from "@/components/icons";
 import { Kbd } from "@/components/kbd";
 import { KindBadge } from "@/components/kind-badge";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { LinkButton } from "@/components/link-button";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   EmptyState,
@@ -46,33 +47,26 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
 }) => (
   <Layout title="Polls" authed active="polls">
     <PageHero
-      size="sm"
-      eyebrow="Polls"
-      title={
-        <>
-          Ask it, <HeroIt>share it</HeroIt>
-        </>
-      }
-      lede="Single or multi-choice polls with live results"
+      title="Polls"
+      lede="Ask a question and watch the results update live."
       cta={
-        <a href="/admin/new/poll">
+        <LinkButton href="/admin/new/poll">
           <PlusIcon /> New poll
-        </a>
+        </LinkButton>
       }
-    >
-      <PanelSearch basePath="/admin/polls" q={meta.q} placeholder="Search slug or title…" />
-    </PageHero>
+    />
 
     <ShareList>
-      <ShareListHead title="Your polls" count={meta.total} noun="poll" matching={meta.q} />
+      <ShareListHead title="Your polls" count={meta.total} noun="poll" matching={meta.q}>
+        <PanelSearch basePath="/admin/polls" q={meta.q} placeholder="Search slug or title…" />
+      </ShareListHead>
 
       {rows.map((r) => {
         const url = fullUrl("poll", r.slug);
         const closed = !!(r.closesAt && r.closesAt <= now);
         return (
           <ShareRow
-            expired={closed}
-            wideActions
+            status={closed ? "Closed" : undefined}
             badge={<KindBadge kind="poll" />}
             body={
               <RowBody
@@ -81,7 +75,7 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
                 label={r.title}
                 prefix="/poll/"
                 slug={r.slug}
-                slugSuffix={` · ${pollStatus(r.closesAt, now).toLowerCase()}`}
+                slugSuffix={closed ? undefined : ` · ${pollStatus(r.closesAt, now).toLowerCase()}`}
               />
             }
             meta={`${r.voters} vote${r.voters === 1 ? "" : "s"}`}

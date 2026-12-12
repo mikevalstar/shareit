@@ -7,7 +7,7 @@ import { Input } from "@/components/input";
 import { InputGroup } from "@/components/input-group";
 import { KindBadge } from "@/components/kind-badge";
 import { Label } from "@/components/label";
-import { HeroIt, PageHero } from "@/components/page-hero";
+import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   CreateBar,
@@ -45,70 +45,53 @@ export const Files: FC<{
   const host = hostOf(siteUrl);
   return (
     <Layout title="Files" authed active="files">
-      <PageHero
-        size="sm"
-        eyebrow="Files"
-        title={
-          <>
-            Drop a file, <HeroIt>share a link.</HeroIt>
-          </>
-        }
-        lede="Upload anything, or drag it anywhere on this page."
-      >
-        <PanelSearch
-          basePath="/admin/files"
-          q={meta.q}
-          placeholder="Search slug, filename, or mime…"
-        />
-      </PageHero>
+      <PageHero title="Files" lede="Drop a file anywhere on this page to upload it instantly." />
 
-      <ShareList>
-        <CreateBar>
-          <form
-            id="upload-form"
-            method="post"
-            action="/admin/files"
-            enctype="multipart/form-data"
-            class="grid items-end gap-3 sm:grid-cols-[1.4fr_1fr_auto]"
-          >
-            <div>
-              <Label for="file">File</Label>
+      <CreateBar>
+        <form
+          id="upload-form"
+          method="post"
+          action="/admin/files"
+          enctype="multipart/form-data"
+          class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [&>div]:min-w-0"
+        >
+          <div>
+            <Label for="file">File</Label>
+            <Input
+              id="file"
+              type="file"
+              name="file"
+              required
+              class="file:mr-3 file:rounded file:border-0 file:bg-(--color-muted-bg) file:px-3 file:py-0 file:text-(--color-text)"
+            />
+          </div>
+          <div>
+            <Label for="slug">Slug</Label>
+            <InputGroup prefix={`${host}/f/`}>
               <Input
-                id="file"
-                type="file"
-                name="file"
-                required
-                class="file:mr-3 file:rounded file:border-0 file:bg-(--color-muted-bg) file:px-3 file:py-1.5 file:text-(--color-text)"
+                id="slug"
+                type="text"
+                name="slug"
+                value={suggestedSlug}
+                pattern="[a-zA-Z0-9_\-]{1,40}"
+                class="font-mono"
               />
-              <span class="mt-1.5 block text-[13px] text-(--color-text-soft)">
-                Tip: drop a file anywhere on this page to upload instantly.
-              </span>
-            </div>
-            <div>
-              <Label for="slug">Slug</Label>
-              <InputGroup prefix={`${host}/f/`}>
-                <Input
-                  id="slug"
-                  type="text"
-                  name="slug"
-                  value={suggestedSlug}
-                  pattern="[a-zA-Z0-9_\-]{1,40}"
-                  class="font-mono"
-                />
-              </InputGroup>
-            </div>
-            <Button type="submit">Upload</Button>
-          </form>
-        </CreateBar>
-
-        <ShareListHead title="Your files" count={meta.total} noun="file" matching={meta.q} />
+            </InputGroup>
+          </div>
+          <Button type="submit">Upload</Button>
+        </form>
+      </CreateBar>
+      <ShareList>
+        <ShareListHead title="Your files" count={meta.total} noun="file" matching={meta.q}>
+          <PanelSearch basePath="/admin/files" q={meta.q} placeholder="Search files…" />
+        </ShareListHead>
 
         {rows.map((r) => {
           const url = fullUrl("file", r.slug);
           const expired = !!(r.expiresAt && r.expiresAt <= now);
           return (
             <ShareRow
-              expired={expired}
+              status={expired ? "Expired" : undefined}
               badge={<KindBadge kind="file" />}
               body={
                 <RowBody
@@ -117,7 +100,6 @@ export const Files: FC<{
                   label={r.filename}
                   prefix="/f/"
                   slug={r.slug}
-                  slugSuffix={expired ? " · expired" : ""}
                 />
               }
               meta={formatSize(r.size)}
@@ -167,7 +149,7 @@ export const Files: FC<{
         id="dropzone"
         class="pointer-events-none fixed inset-0 z-[1000] hidden bg-[color-mix(in_srgb,var(--color-primary)_75%,transparent)]"
       >
-        <div class="rounded-3xl border-[3px] border-dashed border-white bg-[color-mix(in_srgb,var(--color-primary)_90%,black)] px-24 py-16 text-white shadow-[0_30px_80px_rgba(0,0,0,0.2)]">
+        <div class="rounded-3xl border-[3px] border-dashed border-white bg-[color-mix(in_srgb,var(--color-primary)_90%,black)] px-6 py-10 sm:px-24 sm:py-16 text-white shadow-[0_30px_80px_rgba(0,0,0,0.2)]">
           <span class="font-display text-5xl">Drop to upload</span>
         </div>
       </div>
