@@ -1,0 +1,402 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/* Runs the real app against a throwaway database and upload dir. Env must be set before the
+   app (and its db module) is imported, hence the dynamic imports. */
+const dir = await mkdtemp(join(tmpdir(), "shareit-test-"));
+process.env.DB_PATH = join(dir, "test.db");
+process.env.UPLOAD_DIR = join(dir, "uploads");
+process.env.ADMIN_API_KEY = "temporary-admin-test-key";
+process.env.FILE_MAX_BYTES = "1024";
+process.env.PUBLIC_URL = "https://share.test";
+
+const { db } = await import("@/db");
+const { migrate } = await import("drizzle-orm/bun-sqlite/migrator");
+migrate(db, { migrationsFolder: join(import.meta.dir, "../drizzle") });
+const { getOrCreateShareKey } = await import("@/lib/share-key");
+const app = (await import("@/index")).default;
+
+const SITE = "https://share.test";
+let key = "";
+
+beforeAll(() => {
+  key = getOrCreateShareKey();
+});
+afterAll(() => rm(dir, { recursive: true, force: true }));
+
+type Json = Record<string, unknown> & { error?: string };
+
+async function call(
+  method: string,
+  path: string,
+  init: { json?: unknown; form?: FormData; key?: string | null } = {},
+) {
+  const headers = new Headers();
+  if (init.key !== null) headers.set("X-Share-Key", init.key ?? key);
+  let body: RequestInit["body"];
+  if (init.json !== undefined) {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify(init.json);
+  } else if (init.form) {
+    body = init.form;
+  }
+  const res = await app.fetch(new Request(`http://localhost${path}`, { method, headers, body }));
+  return res;
+}
+
+async function json(res: Response) {
+  return (await res.json()) as Json;
+}
+
+/* Public route as a visitor would hit it: no key, local path from the returned URL. */
+const visit = (url: unknown) =>
+  app.fetch(
+    new Request(`http://localhost${new URL(String(url)).pathname}`, { redirect: "manual" }),
+  );
+
+function upload(name: string, content: string, type: string, fields: Record<string, string> = {}) {
+  const form = new FormData();
+  form.set("file", new File([content], name, { type }));
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return form;
+}
+
+describe("share key", () => {
+  const endpoints: [string, string][] = [
+    ["POST", "/api/plans"],
+    ["GET", "/api/polls"],
+    ["GET", "/api/albums"],
+    ["DELETE", "/api/albums/x/photos/y"],
+    ["GET", "/api/files"],
+    ["POST", "/api/files"],
+    ["GET", "/api/files/x"],
+    ["PATCH", "/api/files/x"],
+    ["GET", "/api/snippets"],
+    ["POST", "/api/snippets"],
+    ["GET", "/api/snippets/x"],
+    ["PATCH", "/api/snippets/x"],
+    ["GET", "/api/links"],
+    ["POST", "/api/links"],
+    ["GET", "/api/links/x"],
+    ["PATCH", "/api/links/x"],
+  ];
+  for (const [method, path] of endpoints) {
+    test(`${method} ${path} rejects a missing or wrong key`, async () => {
+      expect((await call(method, path, { key: null })).status).toBe(401);
+      const res = await call(method, path, { key: "share_wrong" });
+      expect(res.status).toBe(401);
+      expect((await json(res)).error).toContain("X-Share-Key");
+    });
+  }
+});
+
+describe("files API", () => {
+  test("uploads, lists, reads, and serves the file", async () => {
+    const res = await call("POST", "/api/files", {
+      form: upload("report.pdf", "%PDF-1.4 fake", "application/pdf", { slug: "q3-report" }),
+    });
+    expect(res.status).toBe(201);
+    const f = await json(res);
+    expect(f).toMatchObject({
+      slug: "q3-report",
+      filename: "report.pdf",
+      mime: "application/pdf",
+      size: 13,
+      expiresAt: null,
+      expired: false,
+      url: `${SITE}/f/q3-report`,
+      apiUrl: `${SITE}/api/files/q3-report`,
+    });
+
+    const list = (await (await call("GET", "/api/files")).json()) as Json[];
+    expect(list.map((x) => x.slug)).toContain("q3-report");
+    expect(await json(await call("GET", "/api/files/q3-report"))).toMatchObject({
+      slug: "q3-report",
+    });
+
+    const dl = await visit(f.url);
+    expect(dl.status).toBe(200);
+    expect(await dl.text()).toBe("%PDF-1.4 fake");
+    expect(dl.headers.get("content-type")).toBe("application/pdf");
+    expect(dl.headers.get("content-security-policy")).toBe("sandbox");
+    expect(dl.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  test("generates a slug when none is given", async () => {
+    const f = await json(
+      await call("POST", "/api/files", { form: upload("a.txt", "hi", "text/plain") }),
+    );
+    expect(f.slug).toMatch(/^[a-zA-Z0-9]{7}$/);
+    expect(f.url).toBe(`${SITE}/f/${f.slug}`);
+  });
+
+  test("keeps client names and types from reaching the disk path", async () => {
+    const f = await json(
+      await call("POST", "/api/files", {
+        form: upload("../../etc/passwd.sh\u0007", "x", "text/html; <script>"),
+      }),
+    );
+    expect(f.filename).toBe("passwd.sh");
+    expect(f.mime).toBe("application/octet-stream");
+    const stored = await readdir(process.env.UPLOAD_DIR!);
+    expect(stored.every((n) => /^[a-zA-Z0-9]{21}(\.[a-z0-9]+)?$/.test(n))).toBe(true);
+  });
+
+  test("validates input", async () => {
+    expect((await call("POST", "/api/files", { form: new FormData() })).status).toBe(400);
+    expect(
+      (await call("POST", "/api/files", { form: upload("e.txt", "", "text/plain") })).status,
+    ).toBe(400);
+    const badSlug = await call("POST", "/api/files", {
+      form: upload("a.txt", "x", "text/plain", { slug: "no spaces" }),
+    });
+    expect(badSlug.status).toBe(400);
+    expect((await json(badSlug)).error).toStartWith("slug:");
+    const badDate = await call("POST", "/api/files", {
+      form: upload("a.txt", "x", "text/plain", { expiresAt: "tomorrow" }),
+    });
+    expect(badDate.status).toBe(400);
+    expect((await call("POST", "/api/files", { json: { file: "x" } })).status).toBe(400);
+  });
+
+  test("rejects oversized uploads", async () => {
+    const form = upload("large.txt", "x".repeat(1025), "text/plain");
+    expect((await call("POST", "/api/files", { form })).status).toBe(413);
+  });
+
+  test("concurrent uploads with the same slug store only one file", async () => {
+    const before = await readdir(process.env.UPLOAD_DIR!);
+    const send = () =>
+      call("POST", "/api/files", {
+        form: upload("race.txt", "abc", "text/plain", { slug: "race" }),
+      });
+    const responses = await Promise.all([send(), send()]);
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await readdir(process.env.UPLOAD_DIR!)).toHaveLength(before.length + 1);
+  });
+
+  test("rejects a taken slug with 409", async () => {
+    const res = await call("POST", "/api/files", {
+      form: upload("b.txt", "x", "text/plain", { slug: "q3-report" }),
+    });
+    expect(res.status).toBe(409);
+  });
+
+  test("patches name, slug, and expiry; expired files stop serving", async () => {
+    await call("POST", "/api/files", {
+      form: upload("c.txt", "c", "text/plain", { slug: "patch-me" }),
+    });
+    expect(
+      (await call("PATCH", "/api/files/patch-me", { json: { slug: "q3-report" } })).status,
+    ).toBe(409);
+
+    const renamed = await json(
+      await call("PATCH", "/api/files/patch-me", {
+        json: { slug: "renamed", filename: "notes.txt" },
+      }),
+    );
+    expect(renamed).toMatchObject({
+      slug: "renamed",
+      filename: "notes.txt",
+      url: `${SITE}/f/renamed`,
+    });
+    expect((await call("GET", "/api/files/patch-me")).status).toBe(404);
+
+    const past = await json(
+      await call("PATCH", "/api/files/renamed", { json: { expiresAt: "2020-01-01T00:00:00Z" } }),
+    );
+    expect(past).toMatchObject({ expired: true, expiresAt: "2020-01-01T00:00:00.000Z" });
+    expect((await visit(renamed.url)).status).toBe(404);
+
+    const revived = await json(
+      await call("PATCH", "/api/files/renamed", { json: { expiresAt: null } }),
+    );
+    expect(revived.expired).toBe(false);
+    expect((await visit(renamed.url)).status).toBe(200);
+  });
+
+  test("404s an unknown file", async () => {
+    expect((await call("GET", "/api/files/nope")).status).toBe(404);
+    expect((await call("PATCH", "/api/files/nope", { json: {} })).status).toBe(404);
+  });
+});
+
+describe("snippets API", () => {
+  const files = [
+    { filename: "hello.ts", language: "ts", content: "console.log('hi')" },
+    { content: "plain text" },
+  ];
+
+  test("creates, reads, lists, and renders a snippet", async () => {
+    const res = await call("POST", "/api/snippets", {
+      json: { title: "Hello", description: "Two files", slug: "hello", files },
+    });
+    expect(res.status).toBe(201);
+    const s = await json(res);
+    expect(s).toMatchObject({
+      slug: "hello",
+      title: "Hello",
+      description: "Two files",
+      expired: false,
+      url: `${SITE}/s/hello`,
+      apiUrl: `${SITE}/api/snippets/hello`,
+      files: [
+        { filename: "hello.ts", language: "ts", content: "console.log('hi')" },
+        { filename: "file-2.txt", language: null, content: "plain text" },
+      ],
+    });
+    expect(await json(await call("GET", "/api/snippets/hello"))).toMatchObject({ title: "Hello" });
+    const list = (await (await call("GET", "/api/snippets")).json()) as Json[];
+    expect(list.find((x) => x.slug === "hello")).toMatchObject({ url: `${SITE}/s/hello` });
+
+    const page = await visit(s.url);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("hello.ts");
+  });
+
+  test("validates input", async () => {
+    const none = await call("POST", "/api/snippets", { json: { files: [] } });
+    expect(none.status).toBe(400);
+    expect((await json(none)).error).toStartWith("files:");
+    expect(
+      (await call("POST", "/api/snippets", { json: { files: [{ content: "  " }] } })).status,
+    ).toBe(400);
+    expect((await call("POST", "/api/snippets", { json: { slug: "a/b", files } })).status).toBe(
+      400,
+    );
+    const notJson = await app.fetch(
+      new Request("http://localhost/api/snippets", {
+        method: "POST",
+        headers: { "X-Share-Key": key },
+        body: "x",
+      }),
+    );
+    expect(notJson.status).toBe(400);
+  });
+
+  test("rejects a taken slug with 409", async () => {
+    expect((await call("POST", "/api/snippets", { json: { slug: "hello", files } })).status).toBe(
+      409,
+    );
+  });
+
+  test("patches fields, replaces files, and expires", async () => {
+    const keepFiles = await json(
+      await call("PATCH", "/api/snippets/hello", { json: { title: null } }),
+    );
+    expect(keepFiles.title).toBeNull();
+    expect((keepFiles.files as unknown[]).length).toBe(2);
+
+    const replaced = await json(
+      await call("PATCH", "/api/snippets/hello", {
+        json: {
+          slug: "hello-2",
+          files: [{ filename: "main.py", language: "python", content: "print(1)" }],
+        },
+      }),
+    );
+    expect(replaced).toMatchObject({
+      slug: "hello-2",
+      url: `${SITE}/s/hello-2`,
+      files: [{ filename: "main.py", language: "python", content: "print(1)" }],
+    });
+
+    const expired = await json(
+      await call("PATCH", "/api/snippets/hello-2", { json: { expiresAt: "2020-01-01T00:00:00Z" } }),
+    );
+    expect(expired.expired).toBe(true);
+    expect((await visit(expired.url)).status).toBe(404);
+  });
+});
+
+describe("links API", () => {
+  test("creates a link that redirects", async () => {
+    const res = await call("POST", "/api/links", {
+      json: { target: "https://example.com/a/very/long/path?x=1", slug: "ex", title: "Example" },
+    });
+    expect(res.status).toBe(201);
+    const l = await json(res);
+    expect(l).toMatchObject({
+      slug: "ex",
+      target: "https://example.com/a/very/long/path?x=1",
+      title: "Example",
+      pageTitle: null,
+      expired: false,
+      url: `${SITE}/ex`,
+      apiUrl: `${SITE}/api/links/ex`,
+    });
+    const hit = await visit(l.url);
+    expect(hit.status).toBe(302);
+    expect(hit.headers.get("location")).toBe("https://example.com/a/very/long/path?x=1");
+
+    const list = (await (await call("GET", "/api/links")).json()) as Json[];
+    expect(list.map((x) => x.slug)).toContain("ex");
+    expect(await json(await call("GET", "/api/links/ex"))).toMatchObject({ slug: "ex" });
+  });
+
+  test("only accepts http(s) targets and images", async () => {
+    for (const target of ["javascript:alert(1)", "ftp://example.com/x", "not a url"]) {
+      expect((await call("POST", "/api/links", { json: { target } })).status).toBe(400);
+    }
+    const img = await call("POST", "/api/links", {
+      json: { target: "https://example.com", image: "data:image/png;base64,AAAA" },
+    });
+    expect(img.status).toBe(400);
+    expect((await call("POST", "/api/links", { json: {} })).status).toBe(400);
+  });
+
+  test("rejects taken and reserved slugs with 409", async () => {
+    for (const slug of ["ex", "admin", "Login", "inbox", "api"]) {
+      const res = await call("POST", "/api/links", {
+        json: { target: "https://example.com", slug },
+      });
+      expect(res.status).toBe(409);
+    }
+  });
+
+  test("patches target, clears fields, and expires", async () => {
+    const updated = await json(
+      await call("PATCH", "/api/links/ex", {
+        json: { target: "https://example.org/", title: null },
+      }),
+    );
+    expect(updated).toMatchObject({ target: "https://example.org/", title: null, slug: "ex" });
+    expect((await visit(updated.url)).headers.get("location")).toBe("https://example.org/");
+
+    const expired = await json(
+      await call("PATCH", "/api/links/ex", { json: { expiresAt: "2020-01-01T00:00:00Z" } }),
+    );
+    expect(expired.expired).toBe(true);
+    expect((await visit(expired.url)).status).toBe(404);
+    expect((await call("PATCH", "/api/links/missing", { json: {} })).status).toBe(404);
+  });
+});
+
+test("llms.txt documents the new endpoints with the site URL filled in", async () => {
+  const text = await (await app.fetch(new Request("http://localhost/llms.txt"))).text();
+  for (const path of ["/api/files", "/api/snippets", "/api/links"]) {
+    expect(text).toContain(`${SITE}${path}`);
+  }
+  expect(text).not.toContain("{{SITE_URL}}");
+  expect(text).not.toContain(key);
+});
+
+test("admin can immediately expire and restore a scheduled share", async () => {
+  const expiresAt = new Date(Date.now() + 86400000).toISOString();
+  const share = await json(
+    await call("POST", "/api/links", { json: { target: "https://example.org", expiresAt } }),
+  );
+  const toggle = () =>
+    app.fetch(
+      new Request(`http://localhost/admin/links/${share.id}/expire`, {
+        method: "POST",
+        headers: { "X-Api-Key": process.env.ADMIN_API_KEY! },
+      }),
+    );
+  expect((await toggle()).status).toBe(302);
+  expect((await visit(share.url)).status).toBe(404);
+  expect((await toggle()).status).toBe(302);
+  expect((await visit(share.url)).status).toBe(302);
+});

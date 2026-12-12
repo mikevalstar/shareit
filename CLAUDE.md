@@ -17,6 +17,7 @@ bun run db:migrate       # apply drizzle/ migrations via bun:sqlite (src/scripts
 
 bun run hash-password '<pw>'   # prints a paste-ready ADMIN_PASSWORD_HASH line
 
+bun test                 # API tests against a throwaway DB + upload dir
 bun run typecheck        # tsc --noEmit
 bun run check            # biome check (read-only lint+format)
 bun run fix              # biome check --write (auto-fix safe issues)
@@ -57,12 +58,13 @@ src/
     polls.ts          poll reads/writes shared by the admin form and the API
     photos.ts         photo ingest (sharp resize + exifr EXIF), album/photo reads, storage paths
     share-key.ts      X-Share-Key (stored in settings) guarding /api/*
+    api-fields.ts     zod fields + slug helpers shared by the file/snippet/link APIs
     og-image.ts       satori + resvg PNGs: poll link preview + ranked results image
   routes/
     admin.tsx         /admin dashboard (lists + view counts)
-    shortlinks.tsx    /admin/new/shortlink + public /:slug redirect
-    files.tsx         /admin/new/file + public /f/:slug download
-    snippets.tsx      /admin/new/snippet + public /s/:slug view
+    shortlinks.tsx    /admin/links, /api/links, public /:slug redirect
+    files.tsx         /admin/files, /api/files, public /f/:slug download
+    snippets.tsx      /admin/new/snippet, /api/snippets, public /s/:slug view
     polls.tsx         /admin/polls (+ results, CSV), /api/polls, public /poll/:slug view/vote/og.png
     albums.tsx        /admin/albums (upload, reorder), /api/albums, public /a/:slug grid, photo, zip
   components/         One component per file (shadcn-style, flat). Primitives:
@@ -120,10 +122,13 @@ views are tracked as kind `album`, photo page views and original downloads as ki
 
 ### Share API and llms.txt
 
-`/api/plans`, `/api/polls`, and `/api/albums` are for scripts and AI agents, authenticated by the single `X-Share-Key`
+`/api/plans`, `/api/polls`, `/api/albums`, `/api/files`, `/api/snippets`, and `/api/links` are for scripts and AI agents, authenticated by the single `X-Share-Key`
 shown on `/admin/plans`. [`src/assets/llms.txt`](src/assets/llms.txt) is the agent-facing guide, served at
 `/llms.txt` with `{{SITE_URL}}` replaced by `PUBLIC_URL`. When the API changes, update it alongside the
 README — it's the contract agents read.
+Fields shared by the file, snippet, and link APIs (slug, `expiresAt`, http(s) URLs) live in
+[`src/lib/api-fields.ts`](src/lib/api-fields.ts). [`src/share-api.test.ts`](src/share-api.test.ts)
+runs the real app against a temp database and upload dir; keep it passing when the API changes.
 
 ### Auth
 

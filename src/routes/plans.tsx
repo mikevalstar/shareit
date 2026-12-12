@@ -8,7 +8,7 @@ import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newPlanSlug } from "@/lib/ids";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
-import { getOrCreateShareKey, regenerateShareKey, requireShareKey } from "@/lib/share-key";
+import { getOrCreateShareKey, regenerateShareKey } from "@/lib/share-key";
 import { track } from "@/lib/track";
 import { type PlanRow, Plans } from "@/views/pages";
 
@@ -46,8 +46,6 @@ async function readPlanBody(c: Context) {
 }
 
 export const planApi = new Hono();
-
-planApi.use("*", requireShareKey);
 
 planApi.post("/plans", async (c) => {
   const body = await readPlanBody(c);

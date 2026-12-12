@@ -1,17 +1,72 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { and, desc, eq, gte, isNull, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, like, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { eventStatsForKind } from "@/lib/analytics";
+import { apiExpiresAt, apiSlug, freeSlug, isExpired } from "@/lib/api-fields";
 import { requireAuth } from "@/lib/auth";
+import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
 import { type FileRow, Files } from "@/views/pages";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
+/* Behind Cloudflare Tunnel a request can't exceed 100 MB anyway. */
+const MAX_BYTES = Number.parseInt(process.env.FILE_MAX_BYTES ?? "", 10) || 100 * 1024 * 1024;
+
+type FileShare = typeof schema.files.$inferSelect;
+
+function fileSlugTaken(slug: string, exceptId?: string) {
+  const row = db
+    .select({ id: schema.files.id })
+    .from(schema.files)
+    .where(eq(schema.files.slug, slug))
+    .get();
+  return !!row && row.id !== exceptId;
+}
+
+/* The client's name and type are untrusted: the name is only a download label (no path parts,
+   no control characters), the disk path is ours, and a malformed type falls back to binary. */
+function cleanFilename(name: string) {
+  const base = name.split(/[/\\]/).pop() ?? "";
+  return (
+    base
+      .replace(/\p{Cc}/gu, "")
+      .trim()
+      .slice(0, 200) || "file"
+  );
+}
+
+async function storeFile(
+  file: File,
+  slug: string,
+  expiresAt: Date | null,
+): Promise<FileShare | undefined> {
+  const id = newId();
+  const filename = cleanFilename(file.name);
+  const ext = extname(filename).toLowerCase();
+  const storagePath = join(UPLOAD_DIR, `${id}${/^\.[a-z0-9]{1,16}$/.test(ext) ? ext : ""}`);
+  const mime = /^[\w.+-]+\/[\w.+-]+$/.test(file.type) ? file.type : "application/octet-stream";
+  await mkdir(UPLOAD_DIR, { recursive: true });
+  let saved: FileShare | undefined;
+  try {
+    await Bun.write(storagePath, file);
+    // Another request may have claimed this slug while the upload was being written.
+    saved = db
+      .insert(schema.files)
+      .values({ id, slug, filename, mime, size: file.size, storagePath, expiresAt })
+      .onConflictDoNothing({ target: schema.files.slug })
+      .returning()
+      .get();
+    return saved;
+  } finally {
+    if (!saved) await rm(storagePath, { force: true });
+  }
+}
 
 export const filesAdmin = new Hono();
 filesAdmin.use("*", requireAuth);
@@ -73,22 +128,9 @@ filesAdmin.post("/files", async (c) => {
   if (!(file instanceof File) || file.size === 0) return c.text("No file", 400);
   const slugInput = slugSchema.safeParse(form.slug);
   if (!slugInput.success) return c.text("Invalid slug", 400);
-  const slug = slugInput.data || newSlug();
-  const id = newId();
-  const ext = extname(file.name);
-  const storagePath = join(UPLOAD_DIR, `${id}${ext}`);
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  await Bun.write(storagePath, file);
-  db.insert(schema.files)
-    .values({
-      id,
-      slug,
-      filename: file.name,
-      mime: file.type || "application/octet-stream",
-      size: file.size,
-      storagePath,
-    })
-    .run();
+  if (slugInput.data && fileSlugTaken(slugInput.data)) return c.text("Slug is already taken", 409);
+  const saved = await storeFile(file, slugInput.data || freeSlug(fileSlugTaken), null);
+  if (!saved) return c.text("Slug is already taken", 409);
   return c.redirect("/admin/files");
 });
 
@@ -97,7 +139,7 @@ filesAdmin.post("/files/:id/expire", (c) => {
   const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
   if (!row) return c.notFound();
   db.update(schema.files)
-    .set({ expiresAt: row.expiresAt ? null : new Date() })
+    .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.files.id, id))
     .run();
   return c.redirect("/admin/files");
@@ -113,15 +155,119 @@ filePublic.get("/f/:slug", async (c) => {
     .where(
       and(
         eq(schema.files.slug, slug),
-        or(isNull(schema.files.expiresAt), gte(schema.files.expiresAt, new Date())),
+        or(isNull(schema.files.expiresAt), gt(schema.files.expiresAt, new Date())),
       ),
     )
     .get();
   if (!row) return c.notFound();
-  track(c, "file", row.id, "download");
   const f = Bun.file(row.storagePath);
   if (!(await f.exists())) return c.notFound();
-  c.header("Content-Type", row.mime);
-  c.header("Content-Disposition", `inline; filename="${encodeURIComponent(row.filename)}"`);
-  return c.body(f.stream());
+  track(c, "file", row.id, "download");
+  const ascii = row.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return new Response(f, {
+    headers: {
+      "Content-Type": row.mime,
+      "Content-Disposition": `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+      // Uploads can be HTML or SVG; viewed inline they must not run script on this origin.
+      "Content-Security-Policy": "sandbox",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
+
+// ─── API (X-Share-Key) ──────────────────────────────────────────────────────
+// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+
+export const fileApi = new Hono();
+
+/* Multipart fields arrive as strings; an empty one means "not given". */
+const apiUploadFields = z.object({
+  slug: apiSlug.optional(),
+  expiresAt: apiExpiresAt.optional(),
+});
+const apiPatch = z.object({
+  slug: apiSlug.optional(),
+  filename: z.string().trim().min(1).max(200).optional(),
+  expiresAt: apiExpiresAt.optional(),
+});
+
+function fileJson(f: FileShare) {
+  return {
+    id: f.id,
+    slug: f.slug,
+    filename: f.filename,
+    mime: f.mime,
+    size: f.size,
+    expiresAt: f.expiresAt?.toISOString() ?? null,
+    expired: isExpired(f.expiresAt),
+    url: fullUrl("file", f.slug),
+    apiUrl: `${siteUrl}/api/files/${f.slug}`,
+    createdAt: f.createdAt.toISOString(),
+  };
+}
+
+const fileBySlug = (slug: string) =>
+  db.select().from(schema.files).where(eq(schema.files.slug, slug)).get();
+
+fileApi.get("/files", (c) => {
+  const rows = db.select().from(schema.files).orderBy(desc(schema.files.createdAt)).all();
+  return c.json(rows.map(fileJson));
+});
+
+fileApi.post("/files", async (c) => {
+  const tooLarge = { error: `File exceeds the ${MAX_BYTES} byte upload limit` };
+  // Allow for multipart overhead on top of the file itself.
+  const declared = Number.parseInt(c.req.header("content-length") ?? "0", 10);
+  if (declared > MAX_BYTES + 64 * 1024) return c.json(tooLarge, 413);
+
+  const form = await c.req.parseBody().catch(() => undefined);
+  if (!form) return c.json({ error: "Body must be multipart/form-data" }, 400);
+  const file = form.file;
+  if (!(file instanceof File)) return c.json({ error: "file: a file part is required" }, 400);
+  if (file.size === 0) return c.json({ error: "file: the file is empty" }, 400);
+  if (file.size > MAX_BYTES) return c.json(tooLarge, 413);
+
+  const field = (k: string) => (typeof form[k] === "string" && form[k] ? form[k] : undefined);
+  const parsed = apiUploadFields.safeParse({ slug: field("slug"), expiresAt: field("expiresAt") });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return c.json({ error: `${issue?.path.join(".")}: ${issue?.message}` }, 400);
+  }
+  const { slug, expiresAt } = parsed.data;
+  if (slug && fileSlugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+
+  const row = await storeFile(
+    file,
+    slug ?? freeSlug(fileSlugTaken),
+    expiresAt ? new Date(expiresAt) : null,
+  );
+  if (!row) return c.json({ error: "Slug is already taken" }, 409);
+  return c.json(fileJson(row), 201);
+});
+
+fileApi.get("/files/:slug", (c) => {
+  const row = fileBySlug(c.req.param("slug"));
+  return row ? c.json(fileJson(row)) : c.json({ error: "File not found" }, 404);
+});
+
+fileApi.patch("/files/:slug", async (c) => {
+  const row = fileBySlug(c.req.param("slug"));
+  if (!row) return c.json({ error: "File not found" }, 404);
+  const body = await readJson(c, apiPatch);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  const d = body.data;
+  const slug = d.slug ?? row.slug;
+  if (fileSlugTaken(slug, row.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  const updated = db
+    .update(schema.files)
+    .set({
+      slug,
+      filename: d.filename === undefined ? row.filename : cleanFilename(d.filename),
+      expiresAt:
+        d.expiresAt === undefined ? row.expiresAt : d.expiresAt ? new Date(d.expiresAt) : null,
+    })
+    .where(eq(schema.files.id, row.id))
+    .returning()
+    .get();
+  return c.json(fileJson(updated));
 });

@@ -2,14 +2,15 @@ import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { createSession, destroySession, isAuthed, verifyPassword } from "./lib/auth";
 import { siteUrl } from "./lib/config";
+import { requireShareKey } from "./lib/share-key";
 import { admin } from "./routes/admin";
 import { albumApi, albumPublic, albumsAdmin } from "./routes/albums";
-import { filePublic, filesAdmin } from "./routes/files";
+import { fileApi, filePublic, filesAdmin } from "./routes/files";
 import { inboxAdmin, inboxPublic } from "./routes/inbox";
 import { planApi, planPublic, plansAdmin } from "./routes/plans";
 import { pollApi, pollPublic, pollsAdmin } from "./routes/polls";
-import { shortlinkPublic, shortlinksAdmin } from "./routes/shortlinks";
-import { snippetPublic, snippetsAdmin } from "./routes/snippets";
+import { linkApi, shortlinkPublic, shortlinksAdmin } from "./routes/shortlinks";
+import { snippetApi, snippetPublic, snippetsAdmin } from "./routes/snippets";
 import { Home, Login } from "./views/pages";
 
 const app = new Hono();
@@ -50,9 +51,13 @@ app.route("/admin", plansAdmin);
 app.route("/admin", pollsAdmin);
 app.route("/admin", albumsAdmin);
 
+app.use("/api/*", requireShareKey);
 app.route("/api", planApi);
 app.route("/api", pollApi);
 app.route("/api", albumApi);
+app.route("/api", fileApi);
+app.route("/api", snippetApi);
+app.route("/api", linkApi);
 
 app.route("/", filePublic);
 app.route("/", snippetPublic);

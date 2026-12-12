@@ -1,15 +1,63 @@
-import { and, asc, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { eventStatsForKind } from "@/lib/analytics";
+import { apiExpiresAt, apiSlug, freeSlug, isExpired } from "@/lib/api-fields";
 import { isAuthed, requireAuth } from "@/lib/auth";
-import { newId, newSlug } from "@/lib/ids";
+import { fullUrl, siteUrl } from "@/lib/config";
+import { newId } from "@/lib/ids";
 import { renderSnippetCard } from "@/lib/og-image";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
 import { NewSnippet, type SnippetRow, Snippets, SnippetView } from "@/views/pages";
 import { renderSnippetFiles } from "@/views/pages/snippet-view";
+
+type Snippet = typeof schema.snippets.$inferSelect;
+type SnippetFileInput = { filename: string; language: string | null; content: string };
+type SnippetInput = {
+  slug: string;
+  title: string | null;
+  description: string | null;
+  expiresAt: Date | null;
+  files: SnippetFileInput[];
+};
+
+function snippetSlugTaken(slug: string, exceptId?: string) {
+  const row = db
+    .select({ id: schema.snippets.id })
+    .from(schema.snippets)
+    .where(eq(schema.snippets.slug, slug))
+    .get();
+  return !!row && row.id !== exceptId;
+}
+
+/* Creates the snippet when id is omitted; otherwise rewrites it and replaces its file list. */
+function saveSnippet(input: SnippetInput, id = newId()): string {
+  const { files, ...fields } = input;
+  db.transaction((tx) => {
+    tx.insert(schema.snippets)
+      .values({ id, ...fields })
+      .onConflictDoUpdate({ target: schema.snippets.id, set: fields })
+      .run();
+    tx.delete(schema.snippetFiles).where(eq(schema.snippetFiles.snippetId, id)).run();
+    files.forEach((f, position) => {
+      tx.insert(schema.snippetFiles)
+        .values({ id: newId(), snippetId: id, ...f, position })
+        .run();
+    });
+  });
+  return id;
+}
+
+const loadSnippetFiles = (snippetId: string) =>
+  db
+    .select()
+    .from(schema.snippetFiles)
+    .where(eq(schema.snippetFiles.snippetId, snippetId))
+    .orderBy(asc(schema.snippetFiles.position))
+    .all();
 
 export const snippetsAdmin = new Hono();
 snippetsAdmin.use("*", requireAuth);
@@ -93,8 +141,7 @@ snippetsAdmin.post("/new/snippet", async (c) => {
     const m = key.match(/^files\[(\d+)]\[(filename|language|content)]$/);
     if (m) indices.add(Number(m[1]));
   }
-  type Entry = { filename: string; language: string; content: string };
-  const entries: Entry[] = [];
+  const entries: SnippetFileInput[] = [];
   for (const i of [...indices].sort((a, b) => a - b)) {
     const get = (k: string) => {
       const v = form[`files[${i}][${k}]`];
@@ -104,30 +151,21 @@ snippetsAdmin.post("/new/snippet", async (c) => {
     if (!content.trim()) continue;
     entries.push({
       filename: get("filename") || `file-${i + 1}.txt`,
-      language: get("language"),
+      language: get("language") || null,
       content,
     });
   }
   if (entries.length === 0) return c.text("Need at least one file with content", 400);
 
-  const id = newId();
-  const slug = slugCheck.data || newSlug();
-  db.insert(schema.snippets)
-    .values({ id, slug, title: title || null, description: description || null })
-    .run();
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i]!;
-    db.insert(schema.snippetFiles)
-      .values({
-        id: newId(),
-        snippetId: id,
-        filename: e.filename,
-        language: e.language || null,
-        content: e.content,
-        position: i,
-      })
-      .run();
-  }
+  const slug = slugCheck.data || freeSlug(snippetSlugTaken);
+  if (snippetSlugTaken(slug)) return c.text("Slug is already taken", 409);
+  saveSnippet({
+    slug,
+    title: title || null,
+    description: description || null,
+    expiresAt: null,
+    files: entries,
+  });
   return c.redirect(`/s/${slug}`);
 });
 
@@ -136,7 +174,7 @@ snippetsAdmin.post("/snippets/:id/expire", (c) => {
   const row = db.select().from(schema.snippets).where(eq(schema.snippets.id, id)).get();
   if (!row) return c.notFound();
   db.update(schema.snippets)
-    .set({ expiresAt: row.expiresAt ? null : new Date() })
+    .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.snippets.id, id))
     .run();
   return c.redirect("/admin/snippets");
@@ -151,7 +189,7 @@ function liveSnippet(slug: string) {
     .where(
       and(
         eq(schema.snippets.slug, slug),
-        or(isNull(schema.snippets.expiresAt), gte(schema.snippets.expiresAt, new Date())),
+        or(isNull(schema.snippets.expiresAt), gt(schema.snippets.expiresAt, new Date())),
       ),
     )
     .get();
@@ -173,12 +211,7 @@ snippetPublic.get("/s/:slug/og.png", async (c) => {
 snippetPublic.get("/s/:slug", async (c) => {
   const snip = liveSnippet(c.req.param("slug"));
   if (!snip) return c.notFound();
-  const files = db
-    .select()
-    .from(schema.snippetFiles)
-    .where(eq(schema.snippetFiles.snippetId, snip.id))
-    .orderBy(asc(schema.snippetFiles.position))
-    .all();
+  const files = loadSnippetFiles(snip.id);
   track(c, "snippet", snip.id, "view");
   const viewsRow = db
     .select({ n: sql<number>`count(*)` })
@@ -198,4 +231,133 @@ snippetPublic.get("/s/:slug", async (c) => {
       renderedFiles={renderedFiles}
     />,
   );
+});
+
+// ─── API (X-Share-Key) ──────────────────────────────────────────────────────
+// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+
+export const snippetApi = new Hono();
+
+const apiFile = z.object({
+  filename: z.string().trim().max(200).optional(),
+  language: z.string().trim().max(40).nullable().optional(),
+  content: z
+    .string()
+    .max(1_000_000)
+    .refine((s) => s.trim().length > 0, "File content can't be empty"),
+});
+const apiFields = z.object({
+  title: z.string().trim().max(200).nullable(),
+  description: z.string().max(10_000).nullable(),
+  slug: apiSlug,
+  expiresAt: apiExpiresAt,
+  files: z.array(apiFile).min(1, "A snippet needs at least one file").max(50),
+});
+const apiCreate = apiFields.partial({
+  title: true,
+  description: true,
+  slug: true,
+  expiresAt: true,
+});
+const apiPatch = apiFields.partial();
+
+const cleanText = (s: string | null | undefined) => s?.trim() || null;
+const toFiles = (files: z.output<typeof apiFile>[]): SnippetFileInput[] =>
+  files.map((f, i) => ({
+    filename: f.filename || `file-${i + 1}.txt`,
+    language: cleanText(f.language),
+    content: f.content,
+  }));
+
+function snippetJson(snip: Snippet) {
+  return {
+    id: snip.id,
+    slug: snip.slug,
+    title: snip.title,
+    description: snip.description,
+    expiresAt: snip.expiresAt?.toISOString() ?? null,
+    expired: isExpired(snip.expiresAt),
+    url: fullUrl("snippet", snip.slug),
+    apiUrl: `${siteUrl}/api/snippets/${snip.slug}`,
+    createdAt: snip.createdAt.toISOString(),
+    files: loadSnippetFiles(snip.id).map((f) => ({
+      filename: f.filename,
+      language: f.language,
+      content: f.content,
+    })),
+  };
+}
+
+const snippetBySlug = (slug: string) =>
+  db.select().from(schema.snippets).where(eq(schema.snippets.slug, slug)).get();
+const snippetById = (id: string) =>
+  db.select().from(schema.snippets).where(eq(schema.snippets.id, id)).get();
+
+snippetApi.get("/snippets", (c) => {
+  const rows = db.select().from(schema.snippets).orderBy(desc(schema.snippets.createdAt)).all();
+  return c.json(
+    rows.map((s) => ({
+      slug: s.slug,
+      title: s.title,
+      expiresAt: s.expiresAt?.toISOString() ?? null,
+      expired: isExpired(s.expiresAt),
+      url: fullUrl("snippet", s.slug),
+      apiUrl: `${siteUrl}/api/snippets/${s.slug}`,
+      createdAt: s.createdAt.toISOString(),
+    })),
+  );
+});
+
+snippetApi.post("/snippets", async (c) => {
+  const body = await readJson(c, apiCreate);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  const d = body.data;
+  if (d.slug && snippetSlugTaken(d.slug)) {
+    return c.json({ error: `Slug "${d.slug}" is already taken` }, 409);
+  }
+  const id = saveSnippet({
+    slug: d.slug ?? freeSlug(snippetSlugTaken),
+    title: cleanText(d.title),
+    description: cleanText(d.description),
+    expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
+    files: toFiles(d.files),
+  });
+  const snip = snippetById(id);
+  return snip ? c.json(snippetJson(snip), 201) : c.json({ error: "Snippet vanished" }, 500);
+});
+
+snippetApi.get("/snippets/:slug", (c) => {
+  const snip = snippetBySlug(c.req.param("slug"));
+  return snip ? c.json(snippetJson(snip)) : c.json({ error: "Snippet not found" }, 404);
+});
+
+snippetApi.patch("/snippets/:slug", async (c) => {
+  const snip = snippetBySlug(c.req.param("slug"));
+  if (!snip) return c.json({ error: "Snippet not found" }, 404);
+  const body = await readJson(c, apiPatch);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  const d = body.data;
+  const slug = d.slug ?? snip.slug;
+  if (snippetSlugTaken(slug, snip.id)) {
+    return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  }
+  saveSnippet(
+    {
+      slug,
+      title: d.title === undefined ? snip.title : cleanText(d.title),
+      description: d.description === undefined ? snip.description : cleanText(d.description),
+      expiresAt:
+        d.expiresAt === undefined ? snip.expiresAt : d.expiresAt ? new Date(d.expiresAt) : null,
+      files: d.files
+        ? toFiles(d.files)
+        : loadSnippetFiles(snip.id).map(({ filename, language, content }) => ({
+            filename,
+            language,
+            content,
+          })),
+    },
+    snip.id,
+  );
+  const updated = snippetById(snip.id);
+  return updated ? c.json(snippetJson(updated)) : c.json({ error: "Snippet vanished" }, 500);
 });

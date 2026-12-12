@@ -1,20 +1,39 @@
-import { and, desc, eq, gte, isNull, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, like, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { eventStatsForKind } from "@/lib/analytics";
+import { apiExpiresAt, apiSlug, freeSlug, httpUrl, isExpired } from "@/lib/api-fields";
 import { requireAuth } from "@/lib/auth";
+import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
 import { type LinkRow, Links } from "@/views/pages";
+
+type Shortlink = typeof schema.shortlinks.$inferSelect;
+
+/* Short links live at the site root, so single-segment app routes mounted before
+   shortlinkPublic (src/index.tsx) would shadow them. */
+const RESERVED_SLUGS = new Set(["admin", "api", "login", "logout", "inbox", "static"]);
+
+function linkSlugTaken(slug: string, exceptId?: string) {
+  if (RESERVED_SLUGS.has(slug.toLowerCase())) return true;
+  const row = db
+    .select({ id: schema.shortlinks.id })
+    .from(schema.shortlinks)
+    .where(eq(schema.shortlinks.slug, slug))
+    .get();
+  return !!row && row.id !== exceptId;
+}
 
 export const shortlinksAdmin = new Hono();
 
 shortlinksAdmin.use("*", requireAuth);
 
 const createSchema = z.object({
-  target: z.string().url(),
+  target: httpUrl,
   slug: z
     .string()
     .regex(/^[a-zA-Z0-9_-]{1,40}$/)
@@ -132,7 +151,8 @@ shortlinksAdmin.post("/links", async (c) => {
   const form = await c.req.parseBody();
   const parsed = createSchema.safeParse(form);
   if (!parsed.success) return c.text("Invalid input", 400);
-  const slug = parsed.data.slug || newSlug();
+  const slug = parsed.data.slug || freeSlug(linkSlugTaken);
+  if (linkSlugTaken(slug)) return c.text("Slug is already taken", 409);
   db.insert(schema.shortlinks)
     .values({
       id: newId(),
@@ -152,7 +172,7 @@ shortlinksAdmin.post("/links/:id/expire", (c) => {
   const row = db.select().from(schema.shortlinks).where(eq(schema.shortlinks.id, id)).get();
   if (!row) return c.notFound();
   db.update(schema.shortlinks)
-    .set({ expiresAt: row.expiresAt ? null : new Date() })
+    .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.shortlinks.id, id))
     .run();
   return c.redirect("/admin/links");
@@ -168,11 +188,113 @@ shortlinkPublic.get("/:slug{[a-zA-Z0-9_-]{1,40}}", (c) => {
     .where(
       and(
         eq(schema.shortlinks.slug, slug),
-        or(isNull(schema.shortlinks.expiresAt), gte(schema.shortlinks.expiresAt, new Date())),
+        or(isNull(schema.shortlinks.expiresAt), gt(schema.shortlinks.expiresAt, new Date())),
       ),
     )
     .get();
   if (!row) return c.notFound();
   track(c, "shortlink", row.id, "visit");
   return c.redirect(row.target, 302);
+});
+
+// ─── API (X-Share-Key) ──────────────────────────────────────────────────────
+// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+
+export const linkApi = new Hono();
+
+/* title is the owner's label; pageTitle, description, and image describe the target page
+   (the admin form fills them from a link preview). */
+const apiFields = z.object({
+  target: httpUrl.max(4000),
+  slug: apiSlug,
+  title: z.string().trim().max(200).nullable(),
+  pageTitle: z.string().trim().max(500).nullable(),
+  description: z.string().trim().max(1000).nullable(),
+  image: httpUrl.max(2000).nullable(),
+  expiresAt: apiExpiresAt,
+});
+const apiCreate = apiFields.partial().required({ target: true });
+const apiPatch = apiFields.partial();
+
+function linkJson(l: Shortlink) {
+  return {
+    id: l.id,
+    slug: l.slug,
+    target: l.target,
+    title: l.title,
+    pageTitle: l.pageTitle,
+    description: l.description,
+    image: l.image,
+    expiresAt: l.expiresAt?.toISOString() ?? null,
+    expired: isExpired(l.expiresAt),
+    url: fullUrl("shortlink", l.slug),
+    apiUrl: `${siteUrl}/api/links/${l.slug}`,
+    createdAt: l.createdAt.toISOString(),
+  };
+}
+
+const linkBySlug = (slug: string) =>
+  db.select().from(schema.shortlinks).where(eq(schema.shortlinks.slug, slug)).get();
+
+linkApi.get("/links", (c) => {
+  const rows = db.select().from(schema.shortlinks).orderBy(desc(schema.shortlinks.createdAt)).all();
+  return c.json(rows.map(linkJson));
+});
+
+linkApi.post("/links", async (c) => {
+  const body = await readJson(c, apiCreate);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  const d = body.data;
+  if (d.slug && linkSlugTaken(d.slug)) {
+    return c.json({ error: `Slug "${d.slug}" is already taken` }, 409);
+  }
+  const row = db
+    .insert(schema.shortlinks)
+    .values({
+      id: newId(),
+      slug: d.slug ?? freeSlug(linkSlugTaken),
+      target: d.target,
+      title: d.title || null,
+      pageTitle: d.pageTitle || null,
+      description: d.description || null,
+      image: d.image || null,
+      expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
+    })
+    .returning()
+    .get();
+  return c.json(linkJson(row), 201);
+});
+
+linkApi.get("/links/:slug", (c) => {
+  const row = linkBySlug(c.req.param("slug"));
+  return row ? c.json(linkJson(row)) : c.json({ error: "Link not found" }, 404);
+});
+
+linkApi.patch("/links/:slug", async (c) => {
+  const row = linkBySlug(c.req.param("slug"));
+  if (!row) return c.json({ error: "Link not found" }, 404);
+  const body = await readJson(c, apiPatch);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  const d = body.data;
+  const slug = d.slug ?? row.slug;
+  if (linkSlugTaken(slug, row.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  // undefined keeps the stored value; null or "" clears an optional field.
+  const keep = <T,>(next: T | undefined, current: T) =>
+    next === undefined ? current : next || null;
+  const updated = db
+    .update(schema.shortlinks)
+    .set({
+      slug,
+      target: d.target ?? row.target,
+      title: keep(d.title, row.title),
+      pageTitle: keep(d.pageTitle, row.pageTitle),
+      description: keep(d.description, row.description),
+      image: keep(d.image, row.image),
+      expiresAt:
+        d.expiresAt === undefined ? row.expiresAt : d.expiresAt ? new Date(d.expiresAt) : null,
+    })
+    .where(eq(schema.shortlinks.id, row.id))
+    .returning()
+    .get();
+  return c.json(linkJson(updated));
 });

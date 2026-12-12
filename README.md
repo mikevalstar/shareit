@@ -76,12 +76,12 @@ Visit `http://localhost:3213`, log in, and start sharing.
 | `/a/:slug/download.zip`  | Whole album as a streamed zip    |
 | `/llms.txt`              | API guide for AI agents (no secrets) |
 
-## Share API (plans, polls, albums)
+## Share API
 
 Open `/admin/plans` to copy the randomly generated share key. Send it in the
-`X-Share-Key` header; the same key covers plans, polls, and albums. `/llms.txt` documents
-the API for AI agents — give an agent that URL plus the key and it can publish
-plans, run polls, and upload albums on your behalf.
+`X-Share-Key` header; the same key covers plans, polls, albums, files, snippets, and short
+links. `/llms.txt` documents the API for AI agents — export the key as `SHAREIT_KEY` where
+the agent runs and point it at that URL, and it can share on your behalf.
 
 ### Plans
 
@@ -92,7 +92,7 @@ Create a plan:
 ```bash
 curl --fail-with-body \
   -X POST \
-  -H "X-Share-Key: $SHAREIT_PLAN_KEY" \
+  -H "X-Share-Key: $SHAREIT_KEY" \
   -H "Content-Type: text/html; charset=utf-8" \
   --data-binary @plan.html \
   https://share.valstar.dev/api/plans
@@ -113,7 +113,7 @@ Overwrite that plan by sending the replacement HTML to `updateUrl`:
 ```bash
 curl --fail-with-body \
   -X PUT \
-  -H "X-Share-Key: $SHAREIT_PLAN_KEY" \
+  -H "X-Share-Key: $SHAREIT_KEY" \
   -H "Content-Type: text/html; charset=utf-8" \
   --data-binary @plan.html \
   https://share.valstar.dev/api/plans/Ab3def4Gh5jk.html
@@ -148,6 +148,25 @@ keep (and keep their votes), plain strings for new ones. Full examples are in
 
 One photo per request; behind Cloudflare each request must stay under 100 MB.
 Accepted formats: JPEG, PNG, WebP, AVIF, TIFF (no RAW).
+
+### Files, snippets, and short links
+
+| Method  | Path                  | Purpose                                                        |
+| ------- | --------------------- | -------------------------------------------------------------- |
+| `POST`  | `/api/files`          | Upload one file as multipart field `file`, optional `slug`, `expiresAt` |
+| `PATCH` | `/api/files/:slug`    | Change `slug`, download `filename`, or `expiresAt`             |
+| `POST`  | `/api/snippets`       | Create: `files[]` (`filename`, `language`, `content`), optional `title`, `description`, `slug`, `expiresAt` |
+| `PATCH` | `/api/snippets/:slug` | Change any field; `files` replaces the list                    |
+| `POST`  | `/api/links`          | Create: `target` (http/https), optional `slug`, `title`, `expiresAt` |
+| `PATCH` | `/api/links/:slug`    | Change any field, including `target`                           |
+
+Each also has `GET /api/<kind>` (list) and `GET /api/<kind>/:slug` (read). Responses carry the
+public `url` and an `expired` flag; expired shares 404 publicly but stay readable by the API.
+Uploads default to a 100 MiB limit, set in bytes with `FILE_MAX_BYTES`. Short-link slugs can't
+shadow app routes (`admin`, `api`, `login`, `logout`, `inbox`, `static`). Public file downloads
+are sandboxed, so an uploaded HTML or SVG file can't run script on the site's origin. Examples are
+in [`src/assets/llms.txt`](src/assets/llms.txt); [`src/share-api.test.ts`](src/share-api.test.ts)
+covers the contract.
 
 ## Production
 

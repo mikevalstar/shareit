@@ -21,7 +21,6 @@ import {
   slugTaken,
 } from "@/lib/polls";
 import { readJson } from "@/lib/read-json";
-import { requireShareKey } from "@/lib/share-key";
 import { track } from "@/lib/track";
 import { VOTER_COOKIE, writeVoterCookie } from "@/lib/voter";
 import {
@@ -450,7 +449,6 @@ pollPublic.get("/poll/:slug/og.png", async (c) => {
 // Contract documented for agents in src/assets/llms.txt — keep the two in sync.
 
 export const pollApi = new Hono();
-pollApi.use("*", requireShareKey);
 
 const apiOption = z
   .union([z.string(), z.object({ id: z.string().optional(), content: z.string() })])

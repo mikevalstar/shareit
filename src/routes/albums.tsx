@@ -29,7 +29,6 @@ import {
   UnsupportedImage,
 } from "@/lib/photos";
 import { readJson } from "@/lib/read-json";
-import { requireShareKey } from "@/lib/share-key";
 import { track } from "@/lib/track";
 import {
   type AdminPhoto,
@@ -516,7 +515,6 @@ albumPublic.get("/a/:slug/:photoId/original", async (c) => {
 // Contract documented for agents in src/assets/llms.txt — keep the two in sync.
 
 export const albumApi = new Hono();
-albumApi.use("*", requireShareKey);
 
 const apiFields = z.object({
   title: z.string().trim().min(1).max(200),

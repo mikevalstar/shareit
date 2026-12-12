@@ -13,6 +13,7 @@
     "db:migrate": "bun run src/scripts/migrate.ts",
     "db:push": "drizzle-kit push",
     "hash-password": "bun run src/scripts/hash-password.ts",
+    "test": "bun test",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint .",
     "format": "biome format --write .",

@@ -56,7 +56,7 @@ export const Plans: FC<{
     <CreateBar>
       <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div class="min-w-0">
-          <div class="mb-1.5 text-sm font-semibold text-(--color-text)">Upload key</div>
+          <div class="mb-1.5 text-sm font-semibold text-(--color-text)">Share key</div>
           <div class="flex items-center gap-2">
             <Input
               id="plan-upload-key"
@@ -66,15 +66,15 @@ export const Plans: FC<{
               autocomplete="off"
               spellcheck="false"
               class="min-w-0 font-mono"
-              aria-label="Plan upload key"
+              aria-label="Share key"
             />
             {/* Hidden by default so the page can be screenshotted without leaking the key. */}
             <IconButton
               type="button"
               class="group h-10 w-10 shrink-0"
               aria-pressed="false"
-              title="Show or hide upload key"
-              aria-label="Show upload key"
+              title="Show or hide share key"
+              aria-label="Show share key"
               onclick="const i=document.getElementById('plan-upload-key');const show=i.type==='password';i.type=show?'text':'password';this.setAttribute('aria-pressed',String(show))"
             >
               <span class="flex group-aria-pressed:hidden">
@@ -88,15 +88,17 @@ export const Plans: FC<{
               type="button"
               class="copy-btn h-10 w-10 shrink-0"
               data-clipboard-text={uploadKey}
-              title="Copy upload key"
-              aria-label="Copy upload key"
+              title="Copy share key"
+              aria-label="Copy share key"
             >
               <CopyIcon />
             </IconButton>
           </div>
           <p class="mt-2 text-[13px] text-(--color-text-soft)">
-            Use <code class="font-mono text-code-inline-text">X-Share-Key</code> for plans, polls
-            and albums. HTML files up to {formatSize(maxBytes)}.{" "}
+            Set <code class="font-mono text-code-inline-text">SHAREIT_KEY</code> in your agent’s
+            environment. Send it in the{" "}
+            <code class="font-mono text-code-inline-text">X-Share-Key</code> header for all sharing
+            APIs. HTML plans up to {formatSize(maxBytes)}.{" "}
             <a class="text-primary underline underline-offset-2" href="/llms.txt">
               API guide
             </a>
@@ -105,7 +107,7 @@ export const Plans: FC<{
         <form
           method="post"
           action="/admin/plans/key/regenerate"
-          onsubmit="return confirm('Regenerate the upload key? Existing upload scripts will stop working.')"
+          onsubmit="return confirm('Regenerate the share key? All API clients using the current key will stop working.')"
         >
           <Button type="submit" variant="ghost">
             <RotateIcon /> Regenerate
@@ -174,7 +176,7 @@ export const Plans: FC<{
         <EmptyState title={meta.q ? "No matches" : "No plans yet"}>
           {meta.q
             ? "Try a different search term, or clear the filter."
-            : "Use the upload key above to push your first HTML plan."}
+            : "Use the share key above to push your first HTML plan."}
         </EmptyState>
       )}
       <Pagination meta={meta} />
