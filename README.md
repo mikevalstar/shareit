@@ -1,12 +1,13 @@
 # shareit
 
-Personal sharing system: short URLs, files, code snippets, published HTML plans, polls, and photo albums, all with tracking.
+Personal sharing system: short URLs, static sites, files, code snippets, published HTML plans, polls, and photo albums, all with tracking.
 
 Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://orm.drizzle.team), and [Bun](https://bun.sh).
 
 ## Features
 
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).
+- **Sites** at `/sites/<slug>/` — deploy a ZIP as one static site with page view tracking.
 - **Files** at `/f/<slug>` — uploads stored on disk, downloads tracked.
 - **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted with Shiki. Visitors can wrap long lines and copy individual files. Link previews show the title and file count.
 - **Inbox** at `/inbox` — a public file drop with private admin downloads.
@@ -52,6 +53,8 @@ Visit `http://localhost:3213`, log in, and start sharing.
 | `/login`                 | Admin login                      |
 | `/admin`                 | Dashboard with view counts       |
 | `/admin/links`           | Manage short links + create inline |
+| `/admin/sites`           | Deploy, republish, search and delete sites |
+| `/sites/:slug/*`          | Public static site and assets |
 | `/admin/files`           | Manage files + drag-drop upload  |
 | `/admin/inbox`           | Review, download, and delete inbox files |
 | `/admin/plans`           | View HTML plans and manage the upload key |
@@ -79,7 +82,7 @@ Visit `http://localhost:3213`, log in, and start sharing.
 ## Share API
 
 Open `/admin/plans` to copy the randomly generated share key. Send it in the
-`X-Share-Key` header; the same key covers plans, polls, albums, files, snippets, and short
+`X-Share-Key` header; the same key covers plans, polls, albums, sites, files, snippets, and short
 links. `/llms.txt` documents the API for AI agents — export the key as `SHAREIT_KEY` where
 the agent runs and point it at that URL, and it can share on your behalf.
 
@@ -149,6 +152,44 @@ keep (and keep their votes), plain strings for new ones. Full examples are in
 One photo per request; behind Cloudflare each request must stay under 100 MB.
 Accepted formats: JPEG, PNG, WebP, AVIF, TIFF (no RAW).
 
+### Sites
+
+Drop a ZIP on `/admin/sites` or upload it with the share key. From a project with a built
+`dist/` directory, run the following with `PUBLIC_URL` and `SHAREIT_KEY` set.
+
+```bash
+(
+  set -e
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  (cd dist && zip -qr "$tmp/site.zip" .)
+  curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" -F "file=@$tmp/site.zip" "$PUBLIC_URL/api/sites"
+)
+```
+
+Use the returned `url`. Include `index.html` at the root or in a single wrapper folder. Build
+with relative asset paths. Directory URLs load their own index, and unknown paths return 404.
+Scripts run in a sandbox without origin storage, cookies, form submission or service workers.
+Only HTML page loads count toward views. ZIPs use `FILE_MAX_BYTES` (default 100 MiB), with
+10,000 entries and 500 MiB expanded allowed. Hidden paths and Mac metadata are skipped.
+
+| Method | Path | Action |
+|---|---|---|
+| POST | `/api/sites` | Multipart ZIP `file`, optional `slug` and future ISO `expiresAt` |
+| PUT | `/api/sites/:slug` | Republish with a complete replacement ZIP in multipart field `file` |
+| GET | `/api/sites` or `/api/sites/:slug` | List or inspect deployments |
+| PATCH | `/api/sites/:slug` | Set `expiresAt`, or clear it with `null` before expiry |
+| DELETE | `/api/sites/:slug` | Permanently remove this deployment |
+
+POST creates a new share and returns 409 for an existing slug. To update a site, choose
+**Republish** on its row or PUT a fresh ZIP to its API URL. The server validates and extracts
+the build under `UPLOAD_DIR/sites/` before switching the live folder and removing the old one.
+Any omitted files disappear. The URL, view history, creation date and expiry stay the same.
+Invalid ZIPs leave the live build untouched.
+The app serves all sites directly. No extra web server or per-site configuration is needed.
+Expiry immediately blocks access. A startup and once-per-minute cleanup removes expired
+folders and database rows. Deletion and setting a past expiry remove them immediately.
+
 ### Files, snippets, and short links
 
 | Method  | Path                  | Purpose                                                        |
@@ -175,7 +216,7 @@ bun run build       # bundles Tailwind to public/app.css
 bun run start       # runs the server
 ```
 
-Persistent state lives in `./data` (SQLite) and `./uploads` (files and album photos, under `uploads/albums`). Back up both.
+Persistent state lives in `./data` (SQLite) and `./uploads` (files, sites and album photos). Back up both.
 Inbox storage defaults to `./uploads/inbox`; override it with `INBOX_DIR`. The maximum
 accepted inbox upload defaults to 50 MiB and can be set in bytes with `INBOX_MAX_BYTES`.
 Plan HTML is stored in a `plans` directory inside the inbox storage directory.

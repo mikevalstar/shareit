@@ -3,6 +3,7 @@ import {
   Code as LCode,
   File as LFile,
   FileText as LFileText,
+  Globe as LGlobe,
   Images as LImages,
   Inbox as LInbox,
   Link as LLink,
@@ -11,6 +12,7 @@ import {
 import { Icon } from "./icons";
 
 const KIND_BG: Record<string, string> = {
+  site: "bg-[#def5f6] text-(--color-accent-teal)",
   file: "bg-[#fff1da] text-(--color-accent-amber)",
   snippet: "bg-[#f1eaff] text-(--color-secondary)",
   shortlink: "bg-[#e8efff] text-(--color-primary)",
@@ -22,19 +24,21 @@ const KIND_BG: Record<string, string> = {
 
 export const KindBadge: FC<{ kind: string; size?: number }> = ({ kind, size = 19 }) => {
   const svg =
-    kind === "file"
-      ? LFile
-      : kind === "snippet"
-        ? LCode
-        : kind === "inbox"
-          ? LInbox
-          : kind === "plan"
-            ? LFileText
-            : kind === "poll"
-              ? LVote
-              : kind === "album"
-                ? LImages
-                : LLink;
+    kind === "site"
+      ? LGlobe
+      : kind === "file"
+        ? LFile
+        : kind === "snippet"
+          ? LCode
+          : kind === "inbox"
+            ? LInbox
+            : kind === "plan"
+              ? LFileText
+              : kind === "poll"
+                ? LVote
+                : kind === "album"
+                  ? LImages
+                  : LLink;
   return (
     <span
       class={`inline-flex size-10 shrink-0 items-center justify-center rounded-xl ${KIND_BG[kind] ?? KIND_BG.shortlink}`}

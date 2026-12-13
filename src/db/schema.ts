@@ -26,6 +26,21 @@ export const files = sqliteTable("files", {
   createdAt: ts(),
 });
 
+export const sites = sqliteTable(
+  "sites",
+  {
+    id: text("id").primaryKey(),
+    slug: text("slug").notNull().unique(),
+    filename: text("filename").notNull(),
+    size: integer("size").notNull(),
+    fileCount: integer("file_count").notNull(),
+    deploymentId: text("deployment_id"),
+    expiresAt: integer("expires_at", { mode: "timestamp" }),
+    createdAt: ts(),
+  },
+  (t) => ({ expiry: index("sites_expires_idx").on(t.expiresAt) }),
+);
+
 export const snippets = sqliteTable("snippets", {
   id: text("id").primaryKey(),
   slug: text("slug").notNull().unique(),
@@ -190,7 +205,7 @@ export const events = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     kind: text("kind", {
-      enum: ["shortlink", "file", "snippet", "plan", "poll", "album", "photo"],
+      enum: ["shortlink", "file", "snippet", "plan", "poll", "album", "photo", "site"],
     }).notNull(),
     resourceId: text("resource_id").notNull(),
     action: text("action").notNull(),

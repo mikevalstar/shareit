@@ -36,6 +36,20 @@
       "when": 1793576581418,
       "tag": "0004_wild_human_cannonball",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797187201791,
+      "tag": "0005_dark_rattler",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797187533255,
+      "tag": "0006_unique_zodiak",
+      "breakpoints": true
     }
   ]
 }

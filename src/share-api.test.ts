@@ -69,6 +69,12 @@ describe("share key", () => {
     ["GET", "/api/polls"],
     ["GET", "/api/albums"],
     ["DELETE", "/api/albums/x/photos/y"],
+    ["GET", "/api/sites"],
+    ["POST", "/api/sites"],
+    ["PUT", "/api/sites/x"],
+    ["GET", "/api/sites/x"],
+    ["PATCH", "/api/sites/x"],
+    ["DELETE", "/api/sites/x"],
     ["GET", "/api/files"],
     ["POST", "/api/files"],
     ["GET", "/api/files/x"],
@@ -376,9 +382,10 @@ describe("links API", () => {
 
 test("llms.txt documents the new endpoints with the site URL filled in", async () => {
   const text = await (await app.fetch(new Request("http://localhost/llms.txt"))).text();
-  for (const path of ["/api/files", "/api/snippets", "/api/links"]) {
+  for (const path of ["/api/sites", "/api/files", "/api/snippets", "/api/links"]) {
     expect(text).toContain(`${SITE}${path}`);
   }
+  expect(text).toContain(`PUT ${SITE}/api/sites/<slug>`);
   expect(text).not.toContain("{{SITE_URL}}");
   expect(text).not.toContain(key);
 });
@@ -399,4 +406,155 @@ test("admin can immediately expire and restore a scheduled share", async () => {
   expect((await visit(share.url)).status).toBe(404);
   expect((await toggle()).status).toBe(302);
   expect((await visit(share.url)).status).toBe(302);
+});
+
+describe("sites", () => {
+  const root = join(dir, "uploads", "sites");
+  async function bundle(slug: string, files: Record<string, string>) {
+    const { downloadZip } = await import("client-zip");
+    const zip = await downloadZip(
+      Object.entries(files).map(([name, input]) => ({ name, input })),
+    ).blob();
+    const form = new FormData();
+    form.set("file", zip, "demo.zip");
+    form.set("slug", slug);
+    return form;
+  }
+
+  test("one share per ZIP, nested pages, assets, analytics, and isolated cleanup", async () => {
+    const form = await bundle("demo", {
+      "dist/index.html": "Home",
+      "dist/docs/index.html": "Docs",
+      "dist/a b.js": "console.log(1)",
+      "__MACOSX/foo": "ignored",
+    });
+    const response = await call("POST", "/api/sites", { form });
+    const site = await json(response);
+    expect(site).toMatchObject({
+      slug: "demo",
+      fileCount: 3,
+      url: `${SITE}/sites/demo/`,
+      apiUrl: `${SITE}/api/sites/demo`,
+    });
+    expect(response.status).toBe(201);
+    expect((await call("POST", "/api/sites", { form })).status).toBe(409);
+    expect((await visit(`${SITE}/sites/demo`)).headers.get("location")).toBe("/sites/demo/");
+    const home = await visit(site.url);
+    expect(home.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
+    expect(await home.text()).toBe("Home");
+    expect((await visit(`${site.url}docs`)).headers.get("location")).toBe("/sites/demo/docs/");
+    expect(await (await visit(`${site.url}docs/`)).text()).toBe("Docs");
+    const js = await visit(`${site.url}a%20b.js`);
+    expect(js.headers.get("content-type")).toContain("javascript");
+    expect(await js.text()).toBe("console.log(1)");
+    expect((await visit(`${site.url}missing`)).status).toBe(404);
+    const { schema } = await import("@/db");
+    expect(
+      db
+        .select()
+        .from(schema.events)
+        .all()
+        .filter((e) => e.resourceId === site.id),
+    ).toHaveLength(2);
+    const next = await json(
+      await call("POST", "/api/sites", { form: await bundle("other", { "index.html": "Other" }) }),
+    );
+    expect((await visit(`${site.url}..%2f${next.id}/index.html`)).status).toBe(404);
+    expect((await readdir(root)).length).toBe(2);
+    expect(await json(await call("DELETE", "/api/sites/demo"))).toEqual({ deleted: true });
+    expect(await readdir(root)).toEqual([String(next.id)]);
+    expect((await visit(site.url)).status).toBe(404);
+    expect(await (await visit(next.url)).text()).toBe("Other");
+    const expiry = new Date(Date.now() + 600000);
+    expect(
+      (await call("PATCH", "/api/sites/other", { json: { expiresAt: expiry.toISOString() } }))
+        .status,
+    ).toBe(200);
+    const { cleanExpiredSites } = await import("@/lib/sites");
+    await cleanExpiredSites(expiry);
+    expect(await readdir(root)).toEqual([]);
+    expect((await visit(next.url)).status).toBe(404);
+  });
+
+  test("republishing replaces the entire build and preserves the share", async () => {
+    const path = "/api/sites/revision";
+    const initial = await bundle("revision", { "index.html": "First", "old.css": "old" });
+    initial.set("expiresAt", new Date(Date.now() + 86400000).toISOString());
+    const site = await json(await call("POST", "/api/sites", { form: initial }));
+    expect(await (await visit(site.url)).text()).toBe("First");
+    const bad = await bundle("revision", { "index.html": "Partial", foo: "a", "foo/bar": "b" });
+    expect((await call("PUT", path, { form: bad })).status).toBe(400);
+    expect(await (await visit(site.url)).text()).toBe("First");
+    expect(await readdir(root)).toEqual([String(site.id)]);
+    const form = await bundle("revision", { "index.html": "Second" });
+    form.delete("slug");
+    const res = await call("PUT", path, { form });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ ...site, size: 6, fileCount: 1 });
+    expect(await (await visit(site.url)).text()).toBe("Second");
+    expect((await visit(`${site.url}old.css`)).status).toBe(404);
+    const { schema } = await import("@/db");
+    expect(
+      db
+        .select()
+        .from(schema.events)
+        .all()
+        .filter((e) => e.resourceId === site.id),
+    ).toHaveLength(3);
+    expect(await readdir(root)).toHaveLength(1);
+    const builds = await Promise.all(
+      ["A", "B"].map((value) => bundle("revision", { "index.html": value })),
+    );
+    const competing = await Promise.all(builds.map((form) => call("PUT", path, { form })));
+    expect(competing.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await readdir(root)).toHaveLength(1);
+    expect((await call("DELETE", path)).status).toBe(200);
+    expect((await call("PUT", path, { form })).status).toBe(404);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  test("admin deploys compressed content with automatic deletion and can delete early", async () => {
+    const { ZipWriter, BlobWriter, TextReader } = await import("@zip.js/zip.js");
+    const zip = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
+    const html = "Hello!".repeat(20000);
+    await zip.add("index.html", new TextReader(html));
+    const form = new FormData();
+    form.set("file", await zip.close(), "compressed.zip");
+    form.set("slug", "compressed");
+    form.set("lifetime", "7");
+    const admin = (path: string, body?: FormData) =>
+      app.fetch(
+        new Request(`http://localhost/admin${path}`, {
+          headers: { "X-Api-Key": process.env.ADMIN_API_KEY! },
+          method: body ? "POST" : "GET",
+          body,
+        }),
+      );
+    expect((await admin("/sites", form)).status).toBe(302);
+    const site = await json(await call("GET", "/api/sites/compressed"));
+    expect(site.expiresAt).toBeTruthy();
+    expect(await (await visit(site.url)).text()).toBe(html);
+    for (const path of ["/sites", ""])
+      expect(await (await admin(path)).text()).toContain("/sites/compressed/");
+    const action = `/sites/${site.id}/republish`;
+    expect(await (await admin("/sites")).text()).toContain(`/admin${action}`);
+    expect((await admin(action, await bundle("compressed", { "index.html": "New" }))).status).toBe(
+      302,
+    );
+    expect(await (await visit(site.url)).text()).toBe("New");
+    expect((await admin(`/sites/${site.id}/delete`, new FormData())).status).toBe(302);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  test("rejects invalid archives and removes partial files", async () => {
+    for (const form of [
+      upload("fake.zip", "bad", "application/zip"),
+      await bundle("bad", { readme: "no index" }),
+      await bundle("bad", { "index.html": "a", "../escape": "b" }),
+      await bundle("bad", { "index.html": "a", foo: "b", "foo/bar": "c" }),
+    ]) {
+      expect((await call("POST", "/api/sites", { form })).status).toBe(400);
+    }
+    expect(await readdir(root)).toEqual([]);
+  });
 });

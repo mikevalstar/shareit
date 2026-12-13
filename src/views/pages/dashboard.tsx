@@ -41,6 +41,7 @@ const LAKE = await staticUrl("lake.webp");
 
 const shortcuts = [
   ["shortlink", "New link", "/admin/links", "links"],
+  ["site", "Deploy site", "/admin/sites", "sites"],
   ["file", "Upload file", "/admin/files", "files"],
   ["snippet", "New snippet", "/admin/new/snippet", "snippets"],
   ["plan", "Publish a plan", "/admin/plans", "plans"],
@@ -52,6 +53,7 @@ export const Dashboard: FC<{
   items: AdminListItem[];
   stats: {
     links: number;
+    sites: number;
     files: number;
     snippets: number;
     plans: number;
@@ -241,6 +243,7 @@ function deltaPct(current: number, prior: number): number {
 
 function prefixFor(kind: string): string {
   if (kind === "shortlink") return "/";
+  if (kind === "site") return "/sites/";
   if (kind === "file") return "/f/";
   if (kind === "plan") return "/p/";
   if (kind === "poll") return "/poll/";

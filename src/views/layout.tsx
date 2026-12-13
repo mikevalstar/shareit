@@ -6,6 +6,7 @@ import {
   DashboardIcon,
   FileIcon,
   FileTextIcon,
+  GlobeIcon,
   Icon,
   ImagesIcon,
   InboxIcon,
@@ -20,6 +21,7 @@ export type NavKey =
   | "home"
   | "links"
   | "files"
+  | "sites"
   | "snippets"
   | "plans"
   | "polls"
@@ -34,6 +36,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "dashboard", label: "Dashboard", href: "/admin", icon: DashboardIcon },
   { key: "links", label: "Links", href: "/admin/links", icon: LinkIcon },
   { key: "files", label: "Files", href: "/admin/files", icon: FileIcon },
+  { key: "sites", label: "Sites", href: "/admin/sites", icon: GlobeIcon },
   { key: "snippets", label: "Snippets", href: "/admin/snippets", icon: CodeIcon },
   { key: "plans", label: "Plans", href: "/admin/plans", icon: FileTextIcon },
   { key: "polls", label: "Polls", href: "/admin/polls", icon: VoteIcon },
@@ -45,7 +48,7 @@ const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
   <header class="sticky top-0 z-50 border-b border-border bg-bg/95 backdrop-blur-md">
     <div class="mx-auto flex h-16 max-w-[1248px] items-center justify-between gap-4 px-4 sm:h-[76px] sm:px-8">
       <Brand href="/admin" />
-      <details id="mobile-nav" class="group relative lg:hidden">
+      <details id="mobile-nav" class="group relative xl:hidden">
         <summary
           aria-label="Menu"
           class="grid size-11 cursor-pointer list-none place-items-center rounded-xl border border-border bg-white [&::-webkit-details-marker]:hidden"
@@ -70,10 +73,10 @@ const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
           </form>
         </nav>
       </details>
-      <nav aria-label="Main" class="hidden items-center gap-1 lg:flex">
+      <nav aria-label="Main" class="hidden items-center gap-1 xl:flex">
         <NavLinks active={active} />
       </nav>
-      <form method="post" action="/logout" class="hidden lg:flex">
+      <form method="post" action="/logout" class="hidden xl:flex">
         <button
           class="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-text-muted hover:text-primary"
           type="submit"

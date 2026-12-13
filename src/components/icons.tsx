@@ -12,6 +12,7 @@ import {
   EyeOff as LEyeOff,
   File as LFile,
   FileText as LFileText,
+  Globe as LGlobe,
   Image as LImage,
   Images as LImages,
   Inbox as LInbox,
@@ -49,6 +50,7 @@ export const Icon: FC<{ svg: string; size?: number; class?: string }> = ({
 
 export const CopyIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LCopy} size={size} />;
 export const LinkIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LLink} size={size} />;
+export const GlobeIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LGlobe} size={size} />;
 export const FileIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LFile} size={size} />;
 export const InboxIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LInbox} size={size} />;
 export const CodeIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LCode} size={size} />;

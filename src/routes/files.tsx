@@ -109,7 +109,6 @@ filesAdmin.get("/files", (c) => {
       id: f.id,
       slug: f.slug,
       filename: f.filename,
-      mime: f.mime,
       size: f.size,
       expiresAt: f.expiresAt,
       createdAt: f.createdAt,

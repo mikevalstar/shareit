@@ -3,6 +3,7 @@ import { serveStatic } from "hono/bun";
 import { createSession, destroySession, isAuthed, verifyPassword } from "./lib/auth";
 import { siteUrl } from "./lib/config";
 import { requireShareKey } from "./lib/share-key";
+import { cleanExpiredSites } from "./lib/sites";
 import { admin } from "./routes/admin";
 import { albumApi, albumPublic, albumsAdmin } from "./routes/albums";
 import { fileApi, filePublic, filesAdmin } from "./routes/files";
@@ -10,6 +11,7 @@ import { inboxAdmin, inboxPublic } from "./routes/inbox";
 import { planApi, planPublic, plansAdmin } from "./routes/plans";
 import { pollApi, pollPublic, pollsAdmin } from "./routes/polls";
 import { linkApi, shortlinkPublic, shortlinksAdmin } from "./routes/shortlinks";
+import { siteApi, sitePublic, sitesAdmin } from "./routes/sites";
 import { snippetApi, snippetPublic, snippetsAdmin } from "./routes/snippets";
 import { Home, Login } from "./views/pages";
 
@@ -45,6 +47,7 @@ app.post("/logout", (c) => {
 app.route("/admin", admin);
 app.route("/admin", shortlinksAdmin);
 app.route("/admin", filesAdmin);
+app.route("/admin", sitesAdmin);
 app.route("/admin", snippetsAdmin);
 app.route("/admin", inboxAdmin);
 app.route("/admin", plansAdmin);
@@ -56,10 +59,12 @@ app.route("/api", planApi);
 app.route("/api", pollApi);
 app.route("/api", albumApi);
 app.route("/api", fileApi);
+app.route("/api", siteApi);
 app.route("/api", snippetApi);
 app.route("/api", linkApi);
 
 app.route("/", filePublic);
+app.route("/", sitePublic);
 app.route("/", snippetPublic);
 app.route("/", planPublic);
 app.route("/", pollPublic);
@@ -68,6 +73,11 @@ app.route("/", inboxPublic); // before shortlinkPublic — owns /inbox
 app.route("/", shortlinkPublic); // last: catches /:slug
 
 app.notFound((c) => c.text("Not found", 404));
+
+const sweepSites = () =>
+  cleanExpiredSites().catch((error) => console.error("Site cleanup failed", error));
+void sweepSites();
+setInterval(sweepSites, 60_000).unref();
 
 const port = Number(process.env.PORT ?? 3000);
 console.log(`shareit listening on http://localhost:${port}`);

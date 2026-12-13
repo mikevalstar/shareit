@@ -38,7 +38,7 @@ Required env vars: `ADMIN_PASSWORD_HASH`, `PUBLIC_URL` (used to render full URLs
 
 ## Architecture
 
-shareit is a single-user personal sharing app with resource types — short links, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; SQLite via Drizzle with the **`bun:sqlite`** driver (not `better-sqlite3`, which doesn't run under Bun).
+shareit is a single-user personal sharing app with resource types — short links, sites, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; SQLite via Drizzle with the **`bun:sqlite`** driver (not `better-sqlite3`, which doesn't run under Bun).
 
 ### Layout
 
@@ -46,7 +46,7 @@ shareit is a single-user personal sharing app with resource types — short link
 src/
   index.tsx           Hono app entry: mounts routes, handles /, /login, /logout
   db/
-    schema.ts         Drizzle schema (shortlinks, files, snippets, plans, polls, voters, events, sessions, …)
+    schema.ts         Drizzle schema (shortlinks, sites, files, snippets, plans, polls, voters, events, sessions, …)
     index.ts          bun:sqlite + drizzle client (WAL + foreign_keys enabled)
   lib/
     auth.ts           argon2 verify, session create/destroy, requireAuth middleware
@@ -63,6 +63,7 @@ src/
   routes/
     admin.tsx         /admin dashboard (lists + view counts)
     shortlinks.tsx    /admin/links, /api/links, public /:slug redirect
+    sites.tsx         /admin/sites, /api/sites, public /sites/:slug/* (ZIP deploys, permanent expiry)
     files.tsx         /admin/files, /api/files, public /f/:slug download
     snippets.tsx      /admin/new/snippet, /api/snippets, public /s/:slug view
     polls.tsx         /admin/polls (+ results, CSV), /api/polls, public /poll/:slug view/vote/og.png
@@ -122,7 +123,7 @@ views are tracked as kind `album`, photo page views and original downloads as ki
 
 ### Share API and llms.txt
 
-`/api/plans`, `/api/polls`, `/api/albums`, `/api/files`, `/api/snippets`, and `/api/links` are for scripts and AI agents, authenticated by the single `X-Share-Key`
+`/api/plans`, `/api/polls`, `/api/albums`, `/api/sites`, `/api/files`, `/api/snippets`, and `/api/links` are for scripts and AI agents, authenticated by the single `X-Share-Key`
 shown on `/admin/plans`. [`src/assets/llms.txt`](src/assets/llms.txt) is the agent-facing guide, served at
 `/llms.txt` with `{{SITE_URL}}` replaced by `PUBLIC_URL`. When the API changes, update it alongside the
 README — it's the contract agents read.

@@ -52,6 +52,11 @@ admin.get("/", (c) => {
     .where(fileWhere)
     .orderBy(desc(schema.files.createdAt))
     .all();
+  const sites = db
+    .select()
+    .from(schema.sites)
+    .where(pat ? or(like(schema.sites.slug, pat), like(schema.sites.filename, pat)) : undefined)
+    .all();
   const snippets = db
     .select()
     .from(schema.snippets)
@@ -113,6 +118,13 @@ admin.get("/", (c) => {
       slug: l.slug,
       label: l.title ?? l.target,
       createdAt: l.createdAt,
+    })),
+    ...sites.map((s) => ({
+      _kind: "site" as const,
+      _id: s.id,
+      slug: s.slug,
+      label: s.filename,
+      createdAt: s.createdAt,
     })),
     ...files.map((f) => ({
       _kind: "file" as const,
@@ -177,6 +189,9 @@ admin.get("/", (c) => {
       stats={{
         links: totalLinks,
         files: totalFiles,
+        sites: pat
+          ? (db.select({ n: sql<number>`count(*)` }).from(schema.sites).get()?.n ?? 0)
+          : sites.length,
         snippets: totalSnippets,
         plans: totalPlans,
         polls: totalPolls,
