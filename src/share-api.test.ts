@@ -8,6 +8,7 @@ import { join } from "node:path";
 const dir = await mkdtemp(join(tmpdir(), "shareit-test-"));
 process.env.DB_PATH = join(dir, "test.db");
 process.env.UPLOAD_DIR = join(dir, "uploads");
+process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = "temporary-admin-test-key";
 process.env.FILE_MAX_BYTES = "1024";
 process.env.PUBLIC_URL = "https://share.test";
@@ -66,6 +67,7 @@ function upload(name: string, content: string, type: string, fields: Record<stri
 describe("share key", () => {
   const endpoints: [string, string][] = [
     ["POST", "/api/plans"],
+    ["PATCH", "/api/plans/Ab3def4Gh5jk.html"],
     ["GET", "/api/polls"],
     ["GET", "/api/albums"],
     ["DELETE", "/api/albums/x/photos/y"],
@@ -556,5 +558,82 @@ describe("sites", () => {
       expect((await call("POST", "/api/sites", { form })).status).toBe(400);
     }
     expect(await readdir(root)).toEqual([]);
+  });
+});
+
+describe("plan passwords", () => {
+  const html = "<title>Private itinerary</title>secret details";
+  const request = (path: string, init: RequestInit = {}) =>
+    app.fetch(new Request(`http://localhost${path}`, init));
+  const unlock = (path: string, password: string) =>
+    request(path, { method: "POST", body: new URLSearchParams({ password }) });
+
+  test("gates the whole document, preserves protection on PUT and revokes old access", async () => {
+    const created = await call("POST", "/api/plans", { json: { html, generatePassword: true } });
+    expect(created.status).toBe(201);
+    const plan = await json(created);
+    expect(plan.passwordProtected).toBe(true);
+    expect(plan.generatedPassword).toBeString();
+    const path = `/p/${plan.slug}.html`;
+    const api = `/api/plans/${plan.slug}.html`;
+    for (const response of [await request(path), await unlock(path, "wrong")]) {
+      expect(response.status).toBe(401);
+      const body = await response.text();
+      expect(body).toContain("Plan password");
+      expect(body).not.toContain("Private itinerary");
+      expect(body).not.toContain("secret details");
+      expect(body).not.toContain(String(plan.generatedPassword));
+    }
+    const granted = await unlock(path, String(plan.generatedPassword));
+    expect(granted.status).toBe(303);
+    const cookie = granted.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain(`Path=${path}`);
+    const read = () => request(path, { headers: { cookie: cookie.split(";")[0] ?? "" } });
+    const original = await read();
+    expect(original.headers.get("cache-control")).toContain("no-store");
+    expect(original.headers.get("content-security-policy")).toContain("sandbox");
+    expect(await original.text()).toBe(html);
+    expect(
+      (await request(api, { method: "PUT", body: "revision", headers: { "X-Share-Key": key } }))
+        .status,
+    ).toBe(200);
+    expect((await request(path)).status).toBe(401);
+    expect(await (await read()).text()).toBe("revision");
+    const patch = (data: unknown) => call("PATCH", api, { json: data });
+    for (const bad of [{ password: "  " }, { password: "x", generatePassword: true }, {}]) {
+      expect((await patch(bad)).status).toBe(400);
+    }
+    const changed = await json(await patch({ password: "replacement" }));
+    expect(changed.passwordProtected).toBe(true);
+    expect(JSON.stringify(changed)).not.toContain("replacement");
+    expect((await read()).status).toBe(401);
+    expect((await unlock(path, String(plan.generatedPassword))).status).toBe(401);
+    expect((await unlock(path, "replacement")).status).toBe(303);
+    const reset = await json(await patch({ generatePassword: true }));
+    expect(reset.generatedPassword).toBeString();
+    expect((await unlock(path, String(reset.generatedPassword))).status).toBe(303);
+    expect((await json(await patch({ password: null }))).passwordProtected).toBe(false);
+    expect(await (await request(path)).text()).toBe("revision");
+  });
+
+  test("admin can protect an existing public plan and remove its password", async () => {
+    const plan = await json(
+      await request("/api/plans", { method: "POST", headers: { "X-Share-Key": key }, body: html }),
+    );
+    expect(await (await visit(plan.url)).text()).toBe(html);
+    const headers = { "X-Api-Key": "temporary-admin-test-key" };
+    const list = async () => (await request(`/admin/plans?q=${plan.slug}`, { headers })).text();
+    const page = await list();
+    const action = page.match(/action="(\/admin\/plans\/[^/"]+\/password)"/)?.[1];
+    if (!action) throw new Error("missing password control");
+    const save = (fields: Record<string, string>) =>
+      request(action, { method: "POST", headers, body: new URLSearchParams(fields) });
+    expect((await save({ password: "admin-chosen" })).status).toBe(303);
+    expect((await visit(plan.url)).status).toBe(401);
+    expect(await list()).toContain("Change password");
+    expect(await list()).not.toContain("argon2id");
+    expect((await save({ remove: "yes" })).status).toBe(303);
+    expect(await (await visit(plan.url)).text()).toBe(html);
   });
 });

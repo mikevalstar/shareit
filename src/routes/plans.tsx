@@ -8,9 +8,17 @@ import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newPlanSlug } from "@/lib/ids";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import {
+  hasPlanAccess,
+  type PasswordChange,
+  passwordChange,
+  preparePassword,
+  unlockPlan,
+} from "@/lib/plan-password";
 import { getOrCreateShareKey, regenerateShareKey } from "@/lib/share-key";
 import { track } from "@/lib/track";
 import { type PlanRow, Plans } from "@/views/pages";
+import { PlanGate } from "@/views/pages/plans";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
 const PLAN_DIR = join(process.env.INBOX_DIR ?? join(UPLOAD_DIR, "inbox"), "plans");
@@ -32,25 +40,47 @@ function slugFromFilename(filename: string): string | null {
   return PLAN_SLUG.test(slug) ? slug : null;
 }
 
-async function readPlanBody(c: Context) {
+const invalidPassword =
+  "Provide a nonblank, single-line password up to 256 characters, password: null, or generatePassword: true";
+
+async function readPlanBody(c: Context, creating = false) {
   const declaredLength = Number.parseInt(c.req.header("content-length") ?? "0", 10);
-  if (declaredLength > MAX_BYTES)
+  const json =
+    creating &&
+    c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() === "application/json";
+  if (declaredLength > (json ? MAX_BYTES * 6 + 4096 : MAX_BYTES))
     return { error: "Plan exceeds the upload limit", status: 413 as const };
 
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  let change: PasswordChange | undefined;
+  let bytes: Uint8Array;
+  if (json) {
+    const payload = await c.req.json().catch(() => null);
+    if (typeof payload?.html !== "string")
+      return { error: "Expected an HTML string", status: 400 as const };
+    const { html, ...options } = payload;
+    const parsed = passwordChange.safeParse(options);
+    if (!parsed.success) return { error: invalidPassword, status: 400 as const };
+    change = parsed.data;
+    bytes = new TextEncoder().encode(html);
+  } else {
+    bytes = new Uint8Array(await c.req.arrayBuffer());
+  }
   if (bytes.byteLength === 0) return { error: "HTML body is empty", status: 400 as const };
   if (bytes.byteLength > MAX_BYTES) {
     return { error: "Plan exceeds the upload limit", status: 413 as const };
   }
-  return { bytes, html: new TextDecoder().decode(bytes) };
+  return { bytes, change, html: new TextDecoder().decode(bytes) };
 }
 
 export const planApi = new Hono();
 
 planApi.post("/plans", async (c) => {
-  const body = await readPlanBody(c);
+  const body = await readPlanBody(c, true);
   if ("error" in body) return c.json({ error: body.error }, body.status);
 
+  const { passwordHash, generatedPassword } = await preparePassword(
+    body.change ?? { password: null },
+  );
   let slug = newPlanSlug();
   while (db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()) {
     slug = newPlanSlug();
@@ -67,11 +97,22 @@ planApi.post("/plans", async (c) => {
       title: titleFromHtml(body.html, slug),
       size: body.bytes.byteLength,
       storagePath,
+      passwordHash,
     })
     .run();
 
   const url = fullUrl("plan", slug);
-  return c.json({ slug, url, updateUrl: `${siteUrl}/api/plans/${slug}.html` }, 201);
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    {
+      slug,
+      url,
+      passwordProtected: !!passwordHash,
+      generatedPassword,
+      updateUrl: `${siteUrl}/api/plans/${slug}.html`,
+    },
+    201,
+  );
 });
 
 planApi.put("/plans/:filename", async (c) => {
@@ -96,6 +137,28 @@ planApi.put("/plans/:filename", async (c) => {
     .run();
 
   return c.json({ slug, url: fullUrl("plan", slug), updated: true });
+});
+
+planApi.patch("/plans/:filename", async (c) => {
+  const slug = slugFromFilename(c.req.param("filename"));
+  if (!slug) return c.json({ error: "Invalid plan filename" }, 400);
+  const change = passwordChange.safeParse(await c.req.json().catch(() => null));
+  if (!change.success) return c.json({ error: invalidPassword }, 400);
+  const { passwordHash, generatedPassword } = await preparePassword(change.data);
+  const result = db
+    .update(schema.plans)
+    .set({ passwordHash })
+    .where(eq(schema.plans.slug, slug))
+    .returning({ id: schema.plans.id })
+    .get();
+  if (!result) return c.json({ error: "Plan not found" }, 404);
+  c.header("Cache-Control", "no-store");
+  return c.json({
+    slug,
+    url: fullUrl("plan", slug),
+    passwordProtected: !!passwordHash,
+    generatedPassword,
+  });
 });
 
 export const plansAdmin = new Hono();
@@ -123,8 +186,9 @@ plansAdmin.get("/plans", (c) => {
     all.map((plan) => plan.id),
     now,
   );
-  const rows: PlanRow[] = all.map((plan) => ({
+  const rows: PlanRow[] = all.map(({ passwordHash, ...plan }) => ({
     ...plan,
+    passwordProtected: !!passwordHash,
     views: stats.get(plan.id)?.views ?? 0,
     spark: stats.get(plan.id)?.spark ?? [],
   }));
@@ -145,6 +209,23 @@ plansAdmin.post("/plans/key/regenerate", (c) => {
   return c.redirect("/admin/plans");
 });
 
+plansAdmin.post("/plans/:id/password", async (c) => {
+  const form = await c.req.parseBody();
+  const change = passwordChange.safeParse({
+    password: form.remove === "yes" ? null : form.password,
+  });
+  if (!change.success) return c.text("Use a nonblank password of up to 256 characters.", 400);
+  const { passwordHash } = await preparePassword(change.data);
+  const result = db
+    .update(schema.plans)
+    .set({ passwordHash })
+    .where(eq(schema.plans.id, c.req.param("id")))
+    .returning({ id: schema.plans.id })
+    .get();
+  if (!result) return c.notFound();
+  return c.redirect("/admin/plans", 303);
+});
+
 plansAdmin.post("/plans/:id/delete", async (c) => {
   const id = c.req.param("id");
   const row = db.select().from(schema.plans).where(eq(schema.plans.id, id)).get();
@@ -162,18 +243,28 @@ plansAdmin.post("/plans/:id/delete", async (c) => {
 
 export const planPublic = new Hono();
 
-planPublic.get("/p/:filename", async (c) => {
+planPublic.on(["GET", "POST"], "/p/:filename", async (c) => {
   const slug = slugFromFilename(c.req.param("filename"));
   if (!slug) return c.notFound();
   const row = db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
   if (!row) return c.notFound();
+  const path = `/p/${slug}.html`;
+  c.header("Cache-Control", "private, no-store");
+  if (c.req.method === "POST") {
+    if (!row.passwordHash || (await unlockPlan(c, slug, row.passwordHash)))
+      return c.redirect(path, 303);
+    return c.html(<PlanGate path={path} error />, 401);
+  }
+  if (row.passwordHash && !(await hasPlanAccess(c, slug, row.passwordHash))) {
+    return c.html(<PlanGate path={path} />, 401);
+  }
   const file = Bun.file(row.storagePath);
   if (!(await file.exists())) return c.notFound();
 
   track(c, "plan", row.id, "view");
   c.header("Content-Type", "text/html; charset=utf-8");
   c.header("Content-Disposition", `inline; filename="${slug}.html"`);
-  c.header("Cache-Control", "no-cache");
+
   c.header("X-Content-Type-Options", "nosniff");
   c.header(
     "Content-Security-Policy",

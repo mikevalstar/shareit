@@ -88,6 +88,7 @@ export const plans = sqliteTable(
     id: text("id").primaryKey(),
     slug: text("slug").notNull().unique(),
     title: text("title").notNull(),
+    passwordHash: text("password_hash"),
     size: integer("size").notNull(),
     storagePath: text("storage_path").notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),

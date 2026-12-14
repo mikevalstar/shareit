@@ -34,7 +34,7 @@ A plan is one self-contained HTML document, served at `{{SITE_URL}}/p/<slug>.htm
 supplies the name (first 160 characters). Send nonempty HTML, up to 5 MiB by default.
 It is sandboxed: inline CSS/JS and `https:` assets work, forms do not post.
 
-The API only supports creating and replacing plans. To revise an existing plan, use its slug
+To revise an existing plan, use its slug
 or public URL to recover the update path if needed. Never POST a revision as a new plan.
 
 Create — the body is the raw HTML, response is `201`:
@@ -58,6 +58,32 @@ curl --fail-with-body -X PUT \
   --data-binary @plan.html \
   {{SITE_URL}}/api/plans/Ab3def4Gh5jk.html
 ```
+
+### Plan passwords
+
+Raw HTML creates a public plan. For a private plan, send JSON on the initial POST so the HTML
+is never published without a password. Use exactly one of `generatePassword: true` or
+`password: "…"` alongside `html`. The password must be nonblank, single-line, up to 256 characters.
+
+```bash
+jq -n --rawfile html plan.html '{html: $html, generatePassword: true}' |
+  curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" --json @- {{SITE_URL}}/api/plans
+```
+
+PUT replaces only the HTML and preserves access. PATCH the same updateUrl with JSON to change
+access without replacing the HTML. Send exactly one of these bodies:
+- `{"password":"…"}` sets or changes the password.
+- `{"generatePassword":true}` generates and sets a fresh password.
+- `{"password":null}` makes the plan public. Only do this on explicit request.
+
+```bash
+curl --fail-with-body -X PATCH -H "X-Share-Key: $SHAREIT_KEY" \
+  --json '{"generatePassword":true}' {{SITE_URL}}/api/plans/Ab3def4Gh5jk.html
+```
+
+POST and PATCH return `passwordProtected` and, only when generated, `generatedPassword`.
+Give that password to the owner privately. It cannot be retrieved later. Never include it in
+the plan, URL or public message. Changing the password revokes previous unlocks.
 
 ## Polls
 

@@ -1,17 +1,20 @@
 import type { FC } from "hono/jsx";
 import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
+import { FormError } from "@/components/form-page";
 import { IconButton } from "@/components/icon-button";
 import {
   ArrowUpRightIcon,
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
+  LockIcon,
   RotateIcon,
   TrashIcon,
 } from "@/components/icons";
 import { Input } from "@/components/input";
 import { KindBadge } from "@/components/kind-badge";
+import { Label } from "@/components/label";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
@@ -34,6 +37,7 @@ export type PlanRow = {
   slug: string;
   title: string;
   size: number;
+  passwordProtected: boolean;
   createdAt: Date;
   updatedAt: Date;
   views: number;
@@ -140,6 +144,7 @@ export const Plans: FC<{
             time={<RowTime date={row.updatedAt} now={now} />}
             actions={
               <>
+                <PasswordControl row={row} />
                 <IconButton
                   type="button"
                   class="copy-btn"
@@ -182,5 +187,124 @@ export const Plans: FC<{
       <Pagination meta={meta} />
     </ShareList>
     <ClipboardScript />
+  </Layout>
+);
+
+const PasswordControl: FC<{ row: PlanRow }> = ({ row }) => {
+  const action = row.passwordProtected ? "Change password" : "Add password";
+  const input = `password-${row.id}`;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        title={action}
+        aria-label={`${action} for ${row.title}`}
+        onclick="this.nextElementSibling.showModal()"
+      >
+        <LockIcon size={15} /> {row.passwordProtected ? "Protected" : "Add password"}
+      </Button>
+      <dialog
+        aria-labelledby={`title-${row.id}`}
+        class="m-auto w-[min(92vw,26rem)] rounded-3xl bg-white p-6 text-text shadow-xl backdrop:bg-black/40"
+        onclose="this.querySelector('form').reset();this.querySelector('input').type='password'"
+      >
+        <h2 id={`title-${row.id}`} class="font-display text-3xl">
+          {action}
+        </h2>
+        <p class="mt-1 mb-5 truncate text-sm text-text-muted">{row.title}</p>
+        <form method="post" action={`/admin/plans/${row.id}/password`}>
+          <Label for={input}>New password</Label>
+          <div class="flex items-center gap-1">
+            <Input
+              type="password"
+              name="password"
+              id={input}
+              autocomplete="new-password"
+              required
+              maxlength="256"
+              pattern=".*\S.*"
+              class="min-w-0 font-mono"
+            />
+            <IconButton
+              type="button"
+              title="Show or hide password"
+              aria-label="Show or hide password"
+              onclick="const i=this.form.elements.password;i.type=i.type==='password'?'text':'password'"
+            >
+              <EyeIcon />
+            </IconButton>
+            <IconButton
+              type="button"
+              class="copy-btn"
+              data-clipboard-target={`#${input}`}
+              title="Copy password"
+              aria-label="Copy password"
+            >
+              <CopyIcon />
+            </IconButton>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="mt-2"
+            onclick="const i=this.form.elements.password;i.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');i.type='text';i.select()"
+          >
+            <RotateIcon /> Generate
+          </Button>
+          <p class="my-4 text-sm text-text-muted">
+            Copy the password before saving. You won’t be able to view it again.{" "}
+            {row.passwordProtected && "Everyone will need the new password to reopen this plan."}
+          </p>
+          <div class="flex justify-end gap-2">
+            <Button variant="ghost" onclick="this.closest('dialog').close()">
+              Cancel
+            </Button>
+            <Button type="submit">Save password</Button>
+          </div>
+          {row.passwordProtected && (
+            <Button
+              variant="ghost"
+              class="mt-3 text-danger"
+              type="submit"
+              name="remove"
+              value="yes"
+              formnovalidate
+              onclick="return confirm('Allow anyone with the link to open this plan?')"
+            >
+              Remove password
+            </Button>
+          )}
+        </form>
+      </dialog>
+    </>
+  );
+};
+
+export const PlanGate: FC<{ path: string; error?: boolean }> = ({ path, error }) => (
+  <Layout title="Protected plan" scenic>
+    <form
+      method="post"
+      action={path}
+      class="mx-auto my-auto w-full max-w-[26rem] space-y-5 rounded-3xl border border-text/10 bg-white p-7 shadow-xl shadow-text/10"
+    >
+      <h1 class="font-display text-4xl">Protected plan</h1>
+      <div>
+        <Label for="password">Plan password</Label>
+        <Input
+          id="password"
+          type="password"
+          name="password"
+          autocomplete="current-password"
+          maxlength="256"
+          autofocus
+          required
+        />
+      </div>
+      {error && <FormError>Incorrect password. Try again.</FormError>}
+      <Button type="submit" full>
+        Open plan
+      </Button>
+    </form>
   </Layout>
 );

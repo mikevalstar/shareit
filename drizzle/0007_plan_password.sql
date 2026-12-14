@@ -1,0 +1,1 @@
+ALTER TABLE `plans` ADD `password_hash` text;

@@ -57,7 +57,7 @@ Visit `http://localhost:3213`, log in, and start sharing.
 | `/sites/:slug/*`          | Public static site and assets |
 | `/admin/files`           | Manage files + drag-drop upload  |
 | `/admin/inbox`           | Review, download, and delete inbox files |
-| `/admin/plans`           | View HTML plans and manage the upload key |
+| `/admin/plans`           | Manage HTML plans, plan passwords and the share key |
 | `/admin/new/snippet`     | Create snippet (multi-file)      |
 | `/admin/polls`           | Manage polls, open/close voting  |
 | `/admin/polls/:id/results` | Per-voter results + CSV export |
@@ -124,6 +124,17 @@ curl --fail-with-body \
 
 Updates return HTTP `200`. API errors are JSON with an `error` field. The default
 maximum document size is 5 MiB and can be changed in bytes with `PLAN_MAX_BYTES`.
+
+In **Admin → Plans**, choose **Add password** or **Protected** to set, generate, change,
+or remove a password. Copy it before saving. Only the Argon2id hash is stored. Visitors
+unlock one plan for 12 hours. Changing the password revokes previous unlocks. Replacing
+the HTML preserves the password. Existing plans stay public until protected.
+
+Agents can POST JSON such as `{"html":"<h1>Draft</h1>","generatePassword":true}` to
+`/api/plans` for protection from the first request. PATCH the returned `updateUrl` with
+`{"password":"your new password"}`, `{"generatePassword":true}`, or `{"password":null}`
+to set, regenerate, or remove protection. POST and PATCH return `passwordProtected`.
+Generated passwords appear once in `generatedPassword`. See [the agent guide](src/assets/llms.txt).
 
 ### Polls
 

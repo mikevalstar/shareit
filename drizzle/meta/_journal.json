@@ -50,6 +50,13 @@
       "when": 1797187533255,
       "tag": "0006_unique_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797292274136,
+      "tag": "0007_plan_password",
+      "breakpoints": true
     }
   ]
 }
