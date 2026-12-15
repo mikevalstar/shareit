@@ -89,12 +89,33 @@ export const plans = sqliteTable(
     slug: text("slug").notNull().unique(),
     title: text("title").notNull(),
     passwordHash: text("password_hash"),
+    dataSecret: text("data_secret"),
+    dynamic: integer("dynamic", { mode: "boolean" }).notNull().default(false),
     size: integer("size").notNull(),
     storagePath: text("storage_path").notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
     createdAt: ts(),
   },
   (t) => ({ createdIdx: index("plans_created_idx").on(t.createdAt) }),
+);
+
+/* A dynamic plan's claude.use("db") documents. `collection` is the path minus its last segment. */
+export const planDocs = sqliteTable(
+  "plan_docs",
+  {
+    planId: text("plan_id")
+      .notNull()
+      .references(() => plans.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    collection: text("collection").notNull(),
+    data: text("data").notNull(),
+    size: integer("size").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.planId, t.path] }),
+    collectionIdx: index("plan_docs_collection_idx").on(t.planId, t.collection),
+  }),
 );
 
 /* closesAt doubles as the manual close: closing now sets it to the current time. */

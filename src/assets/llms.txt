@@ -1,7 +1,7 @@
 # shareit
 
 > shareit ({{SITE_URL}}) is a personal sharing server. With its share key, an agent can publish HTML
-> plans (living documents updated in place), run polls (single- or multi-choice, live results),
+> plans (living documents updated in place, optionally with shared live data), run polls (single- or multi-choice, live results),
 > publish photo albums (a browsable grid with full-size views and original downloads), share
 > static sites, downloadable files and syntax-highlighted code snippets, and create short links.
 
@@ -9,6 +9,8 @@
 
 - For a report, write-up, diagram, or interactive demo, publish a plan. Convert Markdown to HTML
   and embed local assets first. For votes use a poll. For one or more photos use an album.
+- For an interactive page that must remember what visitors do (a board, checklist, sign-up sheet,
+  tracker or game), publish a dynamic plan. Bundle all code and assets into the HTML.
 - For a generated website or a demo with separate scripts, styles or images, deploy a site.
 - For a downloadable file (a PDF, ZIP, or anything else served as-is) use a file. For source code
   or config to read in the browser use a snippet. To shorten or rename a URL use a short link.
@@ -22,7 +24,8 @@
 If missing or empty, stop and ask the user to set and export `SHAREIT_KEY` in that environment.
 The owner can find it at `{{SITE_URL}}/admin/plans`. Never ask them to paste it into chat.
 
-Send the key only as the `X-Share-Key` header on requests to `{{SITE_URL}}/api/...`.
+Send the key only as the `X-Share-Key` header on requests to `{{SITE_URL}}/api/...`, or to a
+dynamic plan's data endpoint `{{SITE_URL}}/p/<slug>/api`.
 Never print it, enable request tracing, include it in shared content or URLs, or forward it
 to another host. On `401`, ask the user to check or replace `SHAREIT_KEY` before retrying.
 Other common errors include `400` bad input, `404` not found, `409` slug taken (or reserved),
@@ -32,7 +35,8 @@ Other common errors include `400` bad input, `404` not found, `409` slug taken (
 
 A plan is one self-contained HTML document, served at `{{SITE_URL}}/p/<slug>.html`. Its `<title>`
 supplies the name (first 160 characters). Send nonempty HTML, up to 5 MiB by default.
-It is sandboxed: inline CSS/JS and `https:` assets work, forms do not post.
+Static plans allow inline CSS/JS and `https:` assets. In the sandbox, forms do not post, and a `<form>`
+never fires `submit` — handle button clicks and Enter keydowns instead.
 
 To revise an existing plan, use its slug
 or public URL to recover the update path if needed. Never POST a revision as a new plan.
@@ -84,6 +88,90 @@ curl --fail-with-body -X PATCH -H "X-Share-Key: $SHAREIT_KEY" \
 POST and PATCH return `passwordProtected` and, only when generated, `generatedPassword`.
 Give that password to the owner privately. It cannot be retrieved later. Never include it in
 the plan, URL or public message. Changing the password revokes previous unlocks.
+
+### Dynamic plans (shared data)
+
+A dynamic plan keeps data on the server, shared by everyone who opens it: checklists, sign-up
+sheets, trackers, boards, games. It supports `claude.use("db")`. Inline all scripts and CSS, precompile JSX,
+and embed assets as data URLs. Dynamic pages block CDN dependencies, frames, eval and external
+requests. Only the injected runtime needs to contact the plan data API. Never embed the share key.
+
+Turn it on with `"dynamic": true` in the JSON body of the POST (with `html`, password options
+optional), or PATCH `{"dynamic": true}` to the `updateUrl`. `{"dynamic": false}` stops injecting
+the runtime and keeps the data. Data survives PUT revisions. POST and PATCH return `dynamic` and,
+when dynamic, `dataUrl` (the endpoint below).
+
+```bash
+jq -n --rawfile html plan.html '{html: $html, dynamic: true}' |
+  curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" --json @- {{SITE_URL}}/api/plans
+```
+
+Page code — never define `window.claude` yourself; the server injects it before your scripts:
+
+```js
+const db = await claude.use("db"); // null if the plan is not dynamic: render without data
+const todos = db.collection("todos");
+const stop = todos.orderBy("createdAt").onSnapshot(
+  (snap) => render(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+  (err) => showError(err.code),
+);
+await todos.add({ text: "Buy milk", done: false, createdAt: Date.now() });
+await todos.doc(id).update({ done: true });
+await todos.doc(id).delete();
+```
+
+API, matching Claude's `db` capability:
+- Paths: slash-separated, even segment count for a document (`tasks/t1`), odd for a collection
+  (`tasks`, `boards/b1/columns`). Segments use letters, digits and `_ - . ~ : @ +`, at most 16
+  segments. A bad path throws `TypeError` when the ref is built.
+- `db.doc(path)`, `db.collection(path)`; `docRef.collection(name)`; `collection.doc(id?)` (omit the
+  id for a random one); `collection.add(data)` resolves the new ref.
+- `docRef.get()` resolves a snapshot: `snap.exists` (boolean), `snap.id`, `snap.data()` (frozen;
+  copy before editing). `docRef.set(data)` replaces the whole document, `update(data)` deep-merges
+  objects (arrays replace) and requires the document to exist, `delete()` is idempotent and leaves
+  nested documents alone. Bodies are JSON objects.
+- Queries: `where(field, op, value)` with `== != < <= > >= in not-in array-contains` (up to 10),
+  one `orderBy(field, "asc"|"desc")` (missing fields sort last; default order is document id),
+  `limit(n)` 1–1000, then `get()` or `onSnapshot()`. Snapshots have `docs`, `size`, `empty` and
+  `docChanges()` (`added`/`modified`/`removed` with indexes).
+- `onSnapshot(next, error)` delivers the current state, then each change by any viewer, live.
+  Subscribe once per query, keep the returned unsubscribe function.
+- `docRef.acquire({holder, ttlMs, data})` takes a short cooperative lease
+  (`{acquired, expiresAt}`); it is not a security boundary.
+- Errors reject with `{code, message}`: `invalid_argument` (bad call, or `update` on a missing
+  document), `quota_exceeded`, `resource_exhausted` (slow down),
+  `permission_denied` (reload the page and unlock again if prompted), `unavailable`.
+  Each minute allows 240 writes and 1,200 read units per client, with 1,200 writes and 6,000
+  read units across the plan. A query uses one unit plus one per full 64 KiB scanned.
+
+Differences from Claude: there are no access rules or viewer identities. Anyone who can open the
+plan reads and writes every document, `claude.use("user")` and every other capability resolve
+`null`, and nothing under `data/users/` is private. Never store secrets or anything a visitor
+must not change. Documents are at most 100 KiB, and a plan holds at most 1,000 documents
+and 5 MiB including paths. Keep a growing list as one document per item, not one ever-growing document. Writes are
+last-writer-wins with no transactions; there is no offline cache, so `metadata.fromCache` is
+always `false`.
+
+Seed or read data from a script with the same calls over HTTP: POST JSON to
+`{{SITE_URL}}/p/<slug>/api` with `X-Share-Key` for every plan. Do not
+hardcode starter data in the page; seed it after publishing, and have the page handle an empty store.
+
+```bash
+curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" \
+  --json '{"op":"set","path":"todos/first","data":{"text":"Buy milk","done":false}}' \
+  {{SITE_URL}}/p/Ab3def4Gh5jk/api
+curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" \
+  --json '{"op":"query","path":"todos","orderBy":["text","asc"],"limit":100}' \
+  {{SITE_URL}}/p/Ab3def4Gh5jk/api
+# {"docs":[{"id":"first","data":{"text":"Buy milk","done":false}}]}
+```
+
+Ops: `get` (`path`) → `{exists, data}`; `set`/`update` (`path`, `data`); `delete` (`path`);
+`query` (`path` of a collection, optional `where` as `[[field, op, value], …]`, `orderBy` as
+`[field, dir]` with dir `asc` or `desc`, `limit`); `acquire` (`path`, `holder`, optional `ttlMs`
+and `data`). Errors answer `{"error":{"code","message"}}`: `400` invalid_argument, `413`
+quota_exceeded, `429` resource_exhausted and `401` permission_denied for missing or disabled plans
+or invalid credentials.
 
 ## Polls
 

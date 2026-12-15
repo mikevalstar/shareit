@@ -136,6 +136,32 @@ Agents can POST JSON such as `{"html":"<h1>Draft</h1>","generatePassword":true}`
 to set, regenerate, or remove protection. POST and PATCH return `passwordProtected`.
 Generated passwords appear once in `generatedPassword`. See [the agent guide](src/assets/llms.txt).
 
+**Dynamic plans** run Claude artifacts that store data with `claude.use("db")`. Turn one on with
+**Dynamic** in Admin → Plans, `"dynamic": true` in the POST JSON, or PATCH `{"dynamic": true}`.
+The server then injects a small runtime that keeps the page's documents in SQLite, shared live
+by every visitor; anyone who can open the plan can change its data. **Data** in Admin → Plans
+shows the raw documents and can wipe them even when dynamic mode is off. Each plan can hold
+1,000 documents and 5 MiB total including paths, with 100 KiB of JSON per document.
+
+**Bundle dynamic pages into a single HTML file.** Inline scripts and styles, embed assets as
+data URLs and precompile JSX. External scripts, assets, frames, dynamic code evaluation and
+connections outside the plan’s own data API are blocked. Static plans keep their existing policy.
+
+Every dynamic page receives a bearer token scoped to that plan. Anyone with a public link
+can open the page and get a token. Use a password for private data. Tokens expire after at
+most 12 hours, bounded by the password unlock. A password change or runtime toggle revokes
+existing tokens and closes live subscriptions. Reload to reconnect. Trusted agents can use
+the global `X-Share-Key` directly for all plans, including protected ones. Never embed it in HTML.
+
+Plan rate limits use the socket address. Behind a reverse proxy, set `PLAN_TRUSTED_PROXY`
+to the exact peer IP only if that proxy overwrites `X-Real-IP`. For a Cloudflare Tunnel
+that overwrites `CF-Connecting-IP`, also set `PLAN_PROXY_HEADER=cf-connecting-ip`.
+Otherwise visitors behind the proxy share one client budget. Stream state, rate limits and
+leases live in memory and assume a single Bun process.
+
+Run `bun test` for the full suite or `bun test src/plan-isolation.test.ts` to check three plans
+over loopback with a temporary database and uploads directory.
+
 ### Polls
 
 JSON in, JSON out. Option and description content is Markdown or HTML.

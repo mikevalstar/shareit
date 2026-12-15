@@ -35,7 +35,7 @@ export function regenerateShareKey() {
     .run();
 }
 
-function hasShareKey(presented: string | undefined): boolean {
+export function hasShareKey(presented: string | undefined): boolean {
   if (!presented) return false;
   const actual = Buffer.from(presented);
   const expected = Buffer.from(getOrCreateShareKey());

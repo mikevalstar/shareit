@@ -7,6 +7,7 @@ import {
   ChevronRight as LChevronRight,
   Code as LCode,
   Copy as LCopy,
+  Database as LDatabase,
   Download as LDownload,
   Eye as LEye,
   EyeOff as LEyeOff,
@@ -90,6 +91,9 @@ export const BarChartIcon: FC<{ size?: number }> = ({ size }) => (
 export const PencilIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LPencil} size={size} />;
 export const EyeIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LEye} size={size} />;
 export const EyeOffIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LEyeOff} size={size} />;
+export const DatabaseIcon: FC<{ size?: number }> = ({ size }) => (
+  <Icon svg={LDatabase} size={size} />
+);
 export const LockIcon: FC<{ size?: number }> = ({ size }) => <Icon svg={LLock} size={size} />;
 export const ArrowUpRightIcon: FC<{ size?: number }> = ({ size }) => (
   <Icon svg={LArrowUpRight} size={size} />

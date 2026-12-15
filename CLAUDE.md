@@ -60,12 +60,14 @@ src/
     share-key.ts      X-Share-Key (stored in settings) guarding /api/*
     api-fields.ts     zod fields + slug helpers shared by the file/snippet/link APIs
     og-image.ts       satori + resvg PNGs: poll link preview + ranked results image
+    plan-data.ts      dynamic plan document store (paths, queries, limits, change notification)
   routes/
     admin.tsx         /admin dashboard (lists + view counts)
     shortlinks.tsx    /admin/links, /api/links, public /:slug redirect
     sites.tsx         /admin/sites, /api/sites, public /sites/:slug/* (ZIP deploys, permanent expiry)
     files.tsx         /admin/files, /api/files, public /f/:slug download
     snippets.tsx      /admin/new/snippet, /api/snippets, public /s/:slug view
+    plans.tsx         /admin/plans (+ data view), /api/plans, public /p/:slug.html and /p/:slug/api
     polls.tsx         /admin/polls (+ results, CSV), /api/polls, public /poll/:slug view/vote/og.png
     albums.tsx        /admin/albums (upload, reorder), /api/albums, public /a/:slug grid, photo, zip
   components/         One component per file (shadcn-style, flat). Primitives:
@@ -79,6 +81,7 @@ src/
   assets/
     fonts/            DM Sans / DM Serif Display .woff for satori (it can't read woff2)
     llms.txt          agent API guide served at /llms.txt
+    plan-runtime.js   browser claude.use("db") shim inlined into dynamic plans
   scripts/
     hash-password.ts  CLI: argon2id hash with $ pre-escaped for .env
     migrate.ts        applies drizzle/ migrations with the bun:sqlite migrator
@@ -104,6 +107,31 @@ identified by the `shareit_voter` cookie (400-day max, refreshed on every view) 
 row holding their name; a vote replaces that voter's `poll_votes` rows for the poll. Public pages set
 Open Graph / Twitter tags through the `og` prop on `Layout`, so Slack unfurls them with the generated
 `/poll/:slug/og.png`.
+
+### Dynamic plans
+
+Dynamic plans support self-contained HTML artifacts using `claude.use("db")`. Marking a
+plan dynamic (admin toggle, or `dynamic: true` on the API) makes the server inline
+[`src/assets/plan-runtime.js`](src/assets/plan-runtime.js) at the top of the HTML. It defines
+`window.claude.use`: `"db"` resolves a close copy of Claude's document store, and every other
+capability resolves `null`, which artifact code already handles.
+
+The data lives in `plan_docs`, one JSON document per path, kept across republishes and deleted with
+the plan. [`src/lib/plan-data.ts`](src/lib/plan-data.ts) owns the store: path grammar, queries,
+limits (100 KiB per document, 5 MiB including paths, 1,000 docs, per-client and per-plan read/write budgets) and change notification. The
+page talks to `POST /p/<slug>/api` (one RPC endpoint) and listens on `GET /p/<slug>/api/events`
+(server-sent events naming each changed path; subscriptions refetch). Deliberately not copied:
+access rules, per-viewer identity, offline cache. Anyone who can open the plan can write, and
+`claude.use("user")` resolves `null`.
+
+Dynamic plans run with an opaque sandbox origin, bundled assets and a CSP allowing fetch only
+to their own RPC and SSE endpoints. CORS allows the sandbox origin `null`. The runtime uses
+`Authorization: Bearer` on both requests and streams. The server rotates the per-plan signing
+secret and closes streams on password or dynamic mode changes. Agents retain global `X-Share-Key`
+access. Data calls do not affect view counts. The admin can page through documents or wipe
+them at `/admin/plans/:id/data` even after disabling the runtime.
+
+Run `bun test src/plan-isolation.test.ts` for a multi-plan HTTP test with an isolated database.
 
 ### Albums
 

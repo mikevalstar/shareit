@@ -82,4 +82,5 @@ setInterval(sweepSites, 60_000).unref();
 const port = Number(process.env.PORT ?? 3000);
 console.log(`shareit listening on http://localhost:${port}`);
 
-export default { port, fetch: app.fetch };
+// Above the 20 s ping of dynamic plan event streams; Bun defaults to 10 s.
+export default { port, fetch: app.fetch, idleTimeout: 60 };

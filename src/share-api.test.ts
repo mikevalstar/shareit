@@ -16,6 +16,7 @@ process.env.PUBLIC_URL = "https://share.test";
 const { db } = await import("@/db");
 const { migrate } = await import("drizzle-orm/bun-sqlite/migrator");
 migrate(db, { migrationsFolder: join(import.meta.dir, "../drizzle") });
+await import("./plan-data-cases");
 const { getOrCreateShareKey } = await import("@/lib/share-key");
 const app = (await import("@/index")).default;
 
@@ -635,5 +636,308 @@ describe("plan passwords", () => {
     expect(await list()).not.toContain("argon2id");
     expect((await save({ remove: "yes" })).status).toBe(303);
     expect(await (await visit(plan.url)).text()).toBe(html);
+  });
+});
+
+describe("dynamic plans", () => {
+  const html = "<!doctype html><html><head><title>Board</title></head><body>hi</body></html>";
+  const request = (path: string, init: RequestInit = {}) =>
+    app.fetch(new Request(`http://localhost${path}`, init));
+  const rpc = (
+    slug: unknown,
+    body: unknown,
+    init: { query?: string; key?: boolean; token?: string } = { key: true },
+  ) =>
+    request(`/p/${slug}/api${init.query ?? ""}`, {
+      method: "POST",
+      headers: {
+        Origin: "null",
+        "Content-Type": "text/plain",
+        ...(init.key ? { "X-Share-Key": key } : {}),
+        ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  const create = async (extra: Record<string, unknown> = {}) =>
+    json(await call("POST", "/api/plans", { json: { html, dynamic: true, ...extra } }));
+  const runtimeOf = (page: string) => page.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+
+  test("injects the runtime first in <head> and serves a CORS data API", async () => {
+    const plan = await create();
+    expect(plan.dynamic).toBe(true);
+    expect(plan.dataUrl).toBe(`${SITE}/p/${plan.slug}/api`);
+    const page = await visit(plan.url);
+    expect(page.headers.get("content-security-policy")).not.toContain("allow-same-origin");
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("content-security-policy")).toContain(
+      `connect-src ${plan.dataUrl} ${plan.dataUrl}/events;`,
+    );
+    expect(page.headers.get("content-security-policy")).not.toContain("unsafe-eval");
+    const body = await page.text();
+    expect(body.startsWith("<!doctype html><html><head><script>")).toBe(true);
+    expect(body).toContain(`"api":"${SITE}/p/${plan.slug}/api"`);
+    expect(body).toEndWith("<title>Board</title></head><body>hi</body></html>");
+
+    const plain = await json(await call("POST", "/api/plans", { json: { html } }));
+    expect(plain.dynamic).toBe(false);
+    expect(await (await visit(plain.url)).text()).toBe(html);
+    expect((await rpc(plain.slug, { op: "get", path: "a/b" })).status).toBe(401);
+
+    const preflight = await request(`/p/${plan.slug}/api`, {
+      method: "OPTIONS",
+      headers: { Origin: "null", "Access-Control-Request-Method": "POST" },
+    });
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("null");
+    const external = await request(`/p/${plan.slug}/api`, {
+      method: "OPTIONS",
+      headers: { Origin: "https://unrelated.test" },
+    });
+    expect(external.headers.has("access-control-allow-origin")).toBe(false);
+    const get = { op: "get", path: "todos/a" };
+    const denied = await rpc(plan.slug, get, {});
+    expect(denied.status).toBe(401);
+    expect(await denied.text()).toBe(await (await rpc("222222222222", get, {})).text());
+    const missing = await rpc(plan.slug, get, { token: body.match(/"token":"([^"]+)"/)?.[1] });
+    expect(missing.headers.get("access-control-allow-origin")).toBe("null");
+    expect(await json(missing)).toEqual({ exists: false });
+  });
+
+  test("set, update, delete and query documents like claude.use('db')", async () => {
+    const { slug } = await create();
+    const ok = async (body: unknown) => {
+      const res = await rpc(slug, body);
+      expect(res.status).toBe(200);
+      return json(res);
+    };
+    await ok({
+      op: "set",
+      path: "todos/a",
+      data: { text: "milk", n: 3, tags: ["x"], meta: { a: 1 } },
+    });
+    await ok({ op: "set", path: "todos/b", data: { text: "eggs", n: 1 } });
+    await ok({ op: "set", path: "todos/c", data: { text: "jam" } });
+    await ok({ op: "set", path: "todos/a/notes/n1", data: { text: "nested" } });
+    await ok({ op: "update", path: "todos/a", data: { meta: { b: 2 }, tags: ["y"] } });
+    expect(await ok({ op: "get", path: "todos/a" })).toEqual({
+      exists: true,
+      data: { text: "milk", n: 3, tags: ["y"], meta: { a: 1, b: 2 } },
+    });
+
+    const ids = async (q: Record<string, unknown>) =>
+      ((await ok({ op: "query", path: "todos", ...q })).docs as { id: string }[]).map((d) => d.id);
+    expect(await ids({})).toEqual(["a", "b", "c"]);
+    expect(await ids({ orderBy: ["n", "desc"] })).toEqual(["a", "b", "c"]);
+    expect(await ids({ orderBy: ["n", "asc"], limit: 2 })).toEqual(["b", "a"]);
+    expect(await ids({ where: [["n", ">=", 2]] })).toEqual(["a"]);
+    expect(await ids({ where: [["n", "!=", 3]] })).toEqual(["b"]);
+    expect(await ids({ where: [["text", "in", ["jam", "eggs"]]] })).toEqual(["b", "c"]);
+    expect(await ids({ where: [["tags", "array-contains", "y"]] })).toEqual(["a"]);
+    expect(await ids({ where: [["text", "not-in", ["milk"]]] })).toEqual(["b", "c"]);
+
+    await ok({ op: "delete", path: "todos/a" });
+    await ok({ op: "delete", path: "todos/a" });
+    expect(await ids({})).toEqual(["b", "c"]);
+    expect((await ok({ op: "query", path: "todos/a/notes" })).docs).toHaveLength(1);
+
+    const fails = async (body: unknown, status: number, code: string) => {
+      const res = await rpc(slug, body);
+      expect(res.status).toBe(status);
+      expect(((await json(res)).error as unknown as { code: string }).code).toBe(code);
+    };
+    await fails({ op: "update", path: "todos/zzz", data: { a: 1 } }, 400, "invalid_argument");
+    await fails({ op: "get", path: "todos" }, 400, "invalid_argument");
+    await fails({ op: "query", path: "todos/b" }, 400, "invalid_argument");
+    await fails({ op: "set", path: "todos/../x", data: {} }, 400, "invalid_argument");
+    await fails({ op: "set", path: "todos/x", data: [1] }, 400, "invalid_argument");
+    await fails(
+      { op: "set", path: "big/x", data: { s: "x".repeat(110_000) } },
+      400,
+      "invalid_argument",
+    );
+    await fails({ op: "query", path: "todos", where: [["n", "in", 3]] }, 400, "invalid_argument");
+
+    const lease = { op: "acquire", path: "locks/turn", holder: "tab-1", data: { by: "tab-1" } };
+    expect((await ok(lease)).acquired).toBe(true);
+    expect((await ok({ ...lease, holder: "tab-2" })).acquired).toBe(false);
+    expect((await ok({ op: "get", path: "locks/turn" })).data).toEqual({ by: "tab-1" });
+  });
+
+  test("password plans need the inlined token or the share key", async () => {
+    const plan = await create({ password: "open sesame" });
+    const doc = { op: "set", path: "votes/me", data: { pick: 1 } };
+    expect((await rpc(plan.slug, doc, {})).status).toBe(401);
+    expect((await rpc(plan.slug, doc, { query: "?t=1.forged" })).status).toBe(401);
+    expect((await rpc(plan.slug, doc, { key: true })).status).toBe(200);
+
+    const path = `/p/${plan.slug}.html`;
+    const granted = await request(path, {
+      method: "POST",
+      body: new URLSearchParams({ password: "open sesame" }),
+    });
+    const cookie = (granted.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const page = await (await request(path, { headers: { cookie } })).text();
+    const token = page.match(/"token":"([^"]+)"/)?.[1];
+    expect(token).toBeString();
+    expect((await rpc(plan.slug, doc, { query: `?t=${token}` })).status).toBe(401);
+    const read = await rpc(plan.slug, { op: "get", path: "votes/me" }, { token });
+    expect(await json(read)).toEqual({ exists: true, data: { pick: 1 } });
+  });
+
+  test("expires grants and releases stream slots on cancellation", async () => {
+    const { planDataToken, dataTokenExpiry } = await import("@/lib/plan-password");
+    const { planStream } = await import("@/lib/plan-stream");
+    const grant = { slug: "example", dataSecret: "test-only" };
+    const expired = planDataToken(grant, Date.now() - 1);
+    expect(dataTokenExpiry(grant, `Bearer ${expired}`)).toBe(0);
+    const signal = new AbortController().signal;
+    const streams = Array.from({ length: 64 }, () =>
+      planStream("example", Date.now() + 60000, signal),
+    );
+    expect(planStream("example", Date.now() + 60000, signal)).toBeNull();
+    await Promise.all(streams.map((stream) => stream?.cancel()));
+    const stream = planStream("example", Date.now() + 25, signal);
+    expect(stream).toBeTruthy();
+    const reader = stream!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  test("streams changed paths to listeners", async () => {
+    const { slug } = await create();
+    const controller = new AbortController();
+    const res = await request(`/p/${slug}/api/events`, {
+      headers: { "X-Share-Key": key },
+      signal: controller.signal,
+    });
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read(); // the opening ping
+    await rpc(slug, { op: "set", path: "cards/c1", data: { x: 1 } });
+    const { value } = await reader.read();
+    expect(new TextDecoder().decode(value)).toContain("event: change\ndata: cards/c1");
+    controller.abort();
+  });
+
+  test("the injected runtime behaves like claude.use('db')", async () => {
+    const plan = await create();
+    const source = runtimeOf(await (await visit(plan.url)).text());
+    const window: Record<string, unknown> = {};
+    const opened = Promise.withResolvers<Response>();
+    const stream = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = stream.writable.getWriter();
+    const requests: Request[] = [];
+    let denial = 0;
+    const fetch = (url: string, init: RequestInit) => {
+      const req = new Request(url.replace(SITE, "http://localhost"), init);
+      requests.push(req);
+      if (denial) return Response.json({ error: { code: "unavailable" } }, { status: denial });
+      if (url.endsWith("/events")) return opened.promise;
+      return app.fetch(req);
+    };
+    let reconcile: () => void = () => {
+      throw new Error("Expected a periodic reconciliation");
+    };
+    new Function("window", "fetch", "setInterval", "clearInterval", source)(
+      window,
+      fetch,
+      (fn: () => void) => {
+        reconcile = fn;
+        return 1;
+      },
+      () => {},
+    );
+    const claude = window.claude as { use(name: string): Promise<any> };
+    expect(await claude.use("user")).toBeNull();
+    const db = await claude.use("db");
+    expect(() => db.doc("todos")).toThrow(TypeError);
+    expect(() => db.collection("todos/a")).toThrow(TypeError);
+
+    const todos = db.collection("todos");
+    const absent = Promise.withResolvers<any>();
+    const stopMissing = db.doc("todos/none").onSnapshot(absent.resolve);
+    expect((await absent.promise).exists).toBe(false);
+    let next = Promise.withResolvers<any>();
+    const stop = todos.orderBy("n").onSnapshot((snap: any) => next.resolve(snap));
+    expect((await next.promise).empty).toBe(true);
+    stopMissing();
+
+    // Both writes precede the first stream connection. Opening it must reconcile this gap.
+    const ref = await todos.add({ text: "milk", n: 2 });
+    await todos.doc("first").set({ text: "eggs", n: 1 });
+    next = Promise.withResolvers<any>();
+    opened.resolve(
+      new Response(stream.readable, { headers: { "Content-Type": "text/event-stream" } }),
+    );
+    const last = await next.promise;
+    expect(last.docs.map((d: any) => d.data().text)).toEqual(["eggs", "milk"]);
+
+    await ref.update({ done: true });
+    next = Promise.withResolvers<any>();
+    for (const chunk of [": ping\n\nevent: chan", `ge\ndata: ${ref.path}\n\n`]) {
+      await writer.write(new TextEncoder().encode(chunk));
+    }
+    const changed = await next.promise;
+    expect(changed.docChanges().map((c: any) => [c.type, c.doc.id])).toEqual([
+      ["modified", ref.id],
+    ]);
+    expect(changed.docs[0]).toBe(last.docs[0]); // unchanged documents keep their snapshot
+    expect(Object.isFrozen(changed.docs[1].data())).toBe(true);
+    // A missed event on an otherwise open connection is repaired on the next poll.
+    await todos.doc("first").delete();
+    next = Promise.withResolvers<any>();
+    reconcile();
+    expect((await next.promise).docs.map((d: any) => d.id)).toEqual([ref.id]);
+    stop();
+    await writer.close();
+    const streams = requests.filter((req) => req.method === "GET");
+    expect(streams).toHaveLength(1);
+    expect(streams[0]?.signal.aborted).toBe(true);
+    const token = source.match(/"token":"([^"]+)"/)?.[1];
+    expect(token).toBeString();
+    for (const req of requests) {
+      expect(new URL(req.url).search).toBe("");
+      expect(req.headers.get("Authorization")).toBe(`Bearer ${token}`);
+    }
+
+    const snap = await db.doc(`todos/${ref.id}`).get();
+    expect(snap.exists).toBe(true);
+    expect(snap.data()).toEqual({ text: "milk", n: 2, done: true });
+    expect((await db.doc("todos/none").get()).exists).toBe(false);
+    await expect(db.doc("todos/none").update({ a: 1 })).rejects.toMatchObject({
+      code: "invalid_argument",
+    });
+
+    for (denial of [401, 403, 404]) {
+      const failed = Promise.withResolvers<any>();
+      db.doc("todos/none").onSnapshot(failed.reject, failed.resolve);
+      expect(await failed.promise).toMatchObject({ code: "permission_denied" });
+      await expect(ref.get()).rejects.toMatchObject({ code: "permission_denied" });
+    }
+  });
+
+  test("PATCH toggles the runtime, data survives, admin reads and wipes it", async () => {
+    const plan = await create();
+    const api = `/api/plans/${plan.slug}.html`;
+    await rpc(plan.slug, { op: "set", path: "rows/r1", data: { label: "<b>keep</b>" } });
+    expect((await json(await call("PATCH", api, { json: { dynamic: false } }))).dynamic).toBe(
+      false,
+    );
+    expect(await (await visit(plan.url)).text()).toBe(html);
+    expect((await rpc(plan.slug, { op: "get", path: "rows/r1" })).status).toBe(401);
+    expect((await json(await call("PATCH", api, { json: { dynamic: true } }))).dynamic).toBe(true);
+
+    const headers = { "X-Api-Key": "temporary-admin-test-key" };
+    const list = await (await request(`/admin/plans?q=${plan.slug}`, { headers })).text();
+    const dataPage = list.match(/href="(\/admin\/plans\/[^/"]+\/data)"/)?.[1];
+    if (!dataPage) throw new Error("missing data link");
+    const page = await (await request(dataPage, { headers })).text();
+    expect(page).toContain("rows/r1");
+    expect(page).toContain("&lt;b&gt;keep&lt;/b&gt;");
+    expect(page).not.toContain("<b>keep</b>");
+    const wiped = await request(`${dataPage}/wipe`, { method: "POST", headers });
+    expect(wiped.status).toBe(303);
+    expect(await json(await rpc(plan.slug, { op: "get", path: "rows/r1" }))).toEqual({
+      exists: false,
+    });
   });
 });

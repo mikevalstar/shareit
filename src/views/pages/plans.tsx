@@ -6,6 +6,7 @@ import { IconButton } from "@/components/icon-button";
 import {
   ArrowUpRightIcon,
   CopyIcon,
+  DatabaseIcon,
   EyeIcon,
   EyeOffIcon,
   LockIcon,
@@ -15,6 +16,7 @@ import {
 import { Input } from "@/components/input";
 import { KindBadge } from "@/components/kind-badge";
 import { Label } from "@/components/label";
+import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
@@ -29,7 +31,7 @@ import {
 } from "@/components/share-list";
 import { Sparkline } from "@/components/sparkline";
 import { fullUrl } from "@/lib/config";
-import { formatSize } from "@/lib/format";
+import { formatSize, timeAgo } from "@/lib/format";
 import { Layout } from "@/views/layout";
 
 export type PlanRow = {
@@ -38,6 +40,7 @@ export type PlanRow = {
   title: string;
   size: number;
   passwordProtected: boolean;
+  dynamic: boolean;
   createdAt: Date;
   updatedAt: Date;
   views: number;
@@ -144,6 +147,7 @@ export const Plans: FC<{
             time={<RowTime date={row.updatedAt} now={now} />}
             actions={
               <>
+                <DynamicControl row={row} />
                 <PasswordControl row={row} />
                 <IconButton
                   type="button"
@@ -188,6 +192,35 @@ export const Plans: FC<{
     </ShareList>
     <ClipboardScript />
   </Layout>
+);
+
+const DynamicControl: FC<{ row: PlanRow }> = ({ row }) => (
+  <>
+    <form method="post" action={`/admin/plans/${row.id}/dynamic`}>
+      <input type="hidden" name="dynamic" value={row.dynamic ? "" : "on"} />
+      <Button
+        type="submit"
+        size="sm"
+        variant="ghost"
+        aria-pressed={String(row.dynamic)}
+        title={
+          row.dynamic
+            ? "Stop injecting the data runtime (stored data is kept)"
+            : "Enable shared data for all viewers. Dynamic pages must bundle scripts, styles and media locally."
+        }
+      >
+        <DatabaseIcon size={15} /> {row.dynamic ? "Dynamic" : "Static"}
+      </Button>
+    </form>
+    <IconButton
+      as="a"
+      href={`/admin/plans/${row.id}/data`}
+      title="View data"
+      aria-label={`View data of ${row.title}`}
+    >
+      <DatabaseIcon />
+    </IconButton>
+  </>
 );
 
 const PasswordControl: FC<{ row: PlanRow }> = ({ row }) => {
@@ -308,3 +341,80 @@ export const PlanGate: FC<{ path: string; error?: boolean }> = ({ path, error })
     </form>
   </Layout>
 );
+
+type PlanDoc = { path: string; data: string; size: number; updatedAt: Date };
+
+/* Read-only on purpose: the page's own code owns the data; the admin can only look or wipe. */
+export const PlanData: FC<{
+  plan: { id: string; slug: string; title: string; dynamic: boolean };
+  docs: PlanDoc[];
+  total: number;
+  used: number;
+  meta: PageMetaView;
+  maxBytes: number;
+}> = ({ plan, docs, total, used, meta, maxBytes }) => {
+  const now = new Date();
+  return (
+    <Layout title={`Data · ${plan.title}`} authed active="plans">
+      <PageHero
+        eyebrow="Plan data"
+        title={plan.title}
+        lede={`${total} ${total === 1 ? "document" : "documents"} · ${formatSize(used)} of ${formatSize(maxBytes)}${plan.dynamic ? "" : " · runtime off"}`}
+        cta={
+          <div class="flex flex-wrap gap-2">
+            <LinkButton href="/admin/plans" variant="ghost">
+              All plans
+            </LinkButton>
+            <LinkButton href={`/p/${plan.slug}.html`} variant="ghost">
+              <ArrowUpRightIcon /> Open
+            </LinkButton>
+            {total > 0 && (
+              <form
+                method="post"
+                action={`/admin/plans/${plan.id}/data/wipe`}
+                onsubmit={`return confirm(${JSON.stringify(`Delete all ${total} documents of “${plan.title}”? This cannot be undone.`)})`}
+              >
+                <Button type="submit" variant="danger">
+                  <TrashIcon /> Wipe data
+                </Button>
+              </form>
+            )}
+          </div>
+        }
+      />
+      {docs.length === 0 ? (
+        <ShareList>
+          <EmptyState title={total ? "No documents on this page" : "No data yet"}>
+            {total ? (
+              <LinkButton href={meta.basePath} variant="ghost">
+                Go to the first page
+              </LinkButton>
+            ) : plan.dynamic ? (
+              "Documents appear here when the plan saves data."
+            ) : (
+              "Enable dynamic mode to let this plan save data."
+            )}
+          </EmptyState>
+        </ShareList>
+      ) : (
+        <div class="space-y-3">
+          {docs.map((doc) => (
+            <details class="rounded-2xl border border-text/10 bg-white" open={docs.length <= 20}>
+              <summary class="flex cursor-pointer flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3">
+                <code class="min-w-0 break-all font-mono text-sm font-semibold">{doc.path}</code>
+                <span class="ml-auto text-xs text-text-muted">
+                  {formatSize(doc.size)} · {timeAgo(doc.updatedAt, now)}
+                </span>
+              </summary>
+              <pre class="border-t border-text/10 px-5 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-all">
+                {/* Indenting deeply nested arrays can multiply the size of a large response. */}
+                {doc.data.length > 8192 ? doc.data : JSON.stringify(JSON.parse(doc.data), null, 2)}
+              </pre>
+            </details>
+          ))}
+          <Pagination meta={meta} />
+        </div>
+      )}
+    </Layout>
+  );
+};
