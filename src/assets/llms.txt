@@ -35,8 +35,18 @@ Other common errors include `400` bad input, `404` not found, `409` slug taken (
 
 A plan is one self-contained HTML document, served at `{{SITE_URL}}/p/<slug>.html`. Its `<title>`
 supplies the name (first 160 characters). Send nonempty HTML, up to 5 MiB by default.
-Static plans allow inline CSS/JS and `https:` assets. In the sandbox, forms do not post, and a `<form>`
-never fires `submit` — handle button clicks and Enter keydowns instead.
+All plans get `Referrer-Policy: no-referrer` and the following `Content-Security-Policy`
+(replace `<api>` with the plan's absolute `dataUrl` and combine the shared line with one mode).
+
+```text
+Shared   sandbox allow-scripts allow-popups; default-src 'none'; form-action 'none'; base-uri 'none';
+Static   img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' 'unsafe-eval' https:; font-src data: https:; frame-src https:; connect-src https:;
+Dynamic  img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src <api> <api>/events; frame-ancestors 'none';
+```
+
+Each load has a fresh opaque origin. Avoid `document.cookie`, `localStorage`, `sessionStorage`,
+IndexedDB and service workers. Use memory for temporary state and `claude.use("db")` for shared
+dynamic data. Forms never fire `submit`. Use `type="button"` with click and Enter handlers.
 
 To revise an existing plan, use its slug
 or public URL to recover the update path if needed. Never POST a revision as a new plan.
