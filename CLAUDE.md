@@ -18,14 +18,15 @@ bun run db:migrate       # apply drizzle/ migrations via bun:sqlite (src/scripts
 bun run hash-password '<pw>'   # prints a paste-ready ADMIN_PASSWORD_HASH line
 
 bun test                 # API tests against a throwaway DB + upload dir
-bun run typecheck        # tsc --noEmit
-bun run check            # biome check (read-only lint+format)
-bun run fix              # biome check --write (auto-fix safe issues)
-bun run lint             # biome lint only
-bun run format           # biome format --write
+bun run typecheck        # built-in Bun type checker
+bun run check            # read-only lint and format checks
+bun run fix              # apply lint fixes and format
+bun run lint             # Bun lint only
+bun run format           # Bun fmt
 ```
 
-Biome **only lints TS/TSX/JS/JSON** — `src/styles/app.css` is excluded because Biome's CSS parser doesn't handle Tailwind v4 directives (`@theme`, `@source`). Don't try to re-enable it.
+Use Bun 1.5+. The check and lint scripts shadow Bun commands, so use `--no-script` to
+invoke those built-ins directly. Keep Tailwind CSS and generated assets out of formatting.
 
 ## Environment
 

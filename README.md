@@ -28,6 +28,9 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
 
 ## Setup
 
+Use Bun 1.5 or later. Run `bun run typecheck` for types, `bun run check` for lint
+and formatting checks, and `bun run fix` to apply lint fixes and format the source.
+
 ```bash
 bun install
 

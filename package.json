@@ -14,23 +14,19 @@
     "db:push": "drizzle-kit push",
     "hash-password": "bun run src/scripts/hash-password.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint .",
-    "format": "biome format --write .",
-    "check": "biome check .",
-    "fix": "biome check --write ."
+    "typecheck": "bun check --no-script",
+    "lint": "bun lint --no-script src drizzle.config.ts",
+    "format": "bun fmt 'src/**/*.{ts,tsx,js,json}' '*.ts' '*.json'",
+    "check": "bun run lint && bun run format --check",
+    "fix": "bun run lint --fix && bun run format"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.6",
     "@libsql/client": "0.18.0",
     "@tailwindcss/cli": "^4.3.3",
     "@types/bun": "^1.3.14",
     "concurrently": "^10.0.4",
     "drizzle-kit": "^0.31.10",
     "tailwindcss": "^4.3.3"
-  },
-  "peerDependencies": {
-    "typescript": "^7.0.2"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
@@ -47,5 +43,8 @@
     "sharp": "^0.35.5",
     "shiki": "^4.4.1",
     "zod": "^4.4.3"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
   }
 }

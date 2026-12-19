@@ -328,4 +328,5 @@
     use: async (name) => (Object.hasOwn(capabilities, name) ? capabilities[name] : null),
   });
   if (!("claude" in window)) Object.defineProperty(window, "claude", { value: claude });
+// eslint-disable-next-line no-undef -- Replaced by the server before inlining.
 })(__SHAREIT_PLAN__);

@@ -1,0 +1,5 @@
+[lint.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+
+[fmt]
+printWidth = 100
