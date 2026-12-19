@@ -68,22 +68,22 @@ export const ShareRow: FC<ShareRowProps> = ({
   actions,
   status,
 }) => (
-  <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 hover:bg-bg-sunken/40 sm:gap-x-4 sm:px-6 sm:py-4 min-[56rem]:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-7">
+  <div class="share-row grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 hover:bg-bg-sunken/40 sm:gap-x-4 sm:px-6 sm:py-4 min-[56rem]:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-7">
     {badge}
     {body}
-    <div class="col-span-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[56rem]:col-auto sm:gap-x-4 lg:gap-x-7">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-muted tabular-nums sm:justify-end lg:gap-x-7">
+    <div class="share-details col-span-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[56rem]:col-auto sm:gap-x-4 lg:gap-x-7">
+      <div class="share-stats flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-muted tabular-nums sm:justify-end lg:gap-x-7">
         {status && (
           <span class="rounded-md bg-rose-50 px-2 py-1 text-xs font-semibold text-danger">
             {status}
           </span>
         )}
         {meta && <span>{meta}</span>}
-        <span class="hidden lg:block">{spark}</span>
-        <span class="inline-flex items-center gap-1.5 font-medium min-[56rem]:min-w-14 min-[56rem]:justify-end">
+        {spark && <span class="share-trend hidden lg:block">{spark}</span>}
+        <span class="share-views inline-flex items-center gap-1.5 font-medium min-[56rem]:min-w-14 min-[56rem]:justify-end">
           {views}
         </span>
-        <span class="min-[56rem]:w-16 min-[56rem]:text-right">{time}</span>
+        <span class="share-time min-[56rem]:w-16 min-[56rem]:text-right">{time}</span>
       </div>
       <div class="ml-auto flex flex-wrap items-center justify-end gap-1">{actions}</div>
     </div>

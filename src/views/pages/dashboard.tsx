@@ -1,4 +1,5 @@
 import type { FC } from "hono/jsx";
+import { LayoutGrid, List } from "lucide-static";
 import { Flight } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
@@ -6,6 +7,7 @@ import { IconButton } from "@/components/icon-button";
 import {
   ArrowUpRightIcon,
   CopyIcon,
+  Icon,
   PlusIcon,
   TrendingDownIcon,
   TrendingUpIcon,
@@ -179,58 +181,92 @@ export const Dashboard: FC<{
 
       <ShareList>
         <ShareListHead title="Recent shares" count={meta.total} noun="item" matching={meta.q}>
-          <PanelSearch basePath="/admin" q={meta.q} placeholder="Search all shares…" />
+          <div class="flex items-center gap-2 sm:gap-3 [&_search]:min-w-0 [&_search]:flex-1 [&_form]:max-w-full">
+            <PanelSearch basePath="/admin" q={meta.q} placeholder="Search all shares…" />
+            <div
+              id="view-switch"
+              role="group"
+              aria-label="Share layout"
+              class="hidden shrink-0 rounded-xl border border-border bg-bg-sunken p-1"
+            >
+              {(
+                [
+                  ["list", List],
+                  ["grid", LayoutGrid],
+                ] as const
+              ).map(([view, svg]) => (
+                <button
+                  type="button"
+                  data-view={view}
+                  aria-controls="recent-shares"
+                  title={view === "list" ? "List view" : "Grid view"}
+                  aria-label={view === "list" ? "List view" : "Grid view"}
+                  class="grid h-8 w-9 cursor-pointer place-items-center rounded-lg text-text-muted hover:text-primary aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm"
+                >
+                  <Icon svg={svg} size={17} />
+                </button>
+              ))}
+            </div>
+          </div>
         </ShareListHead>
 
-        {items.map((it) => {
-          const url = fullUrl(it.kind, it.slug);
-          return (
-            <ShareRow
-              badge={
-                <ShareThumbnail
-                  kind={it.kind}
-                  id={it.id}
-                  href={publicUrl(it.kind, it.slug)}
-                  image={it.image}
-                />
-              }
-              body={
-                <RowBody
-                  href={publicUrl(it.kind, it.slug)}
-                  title={url}
-                  label={it.label}
-                  prefix={prefixFor(it.kind)}
-                  slug={it.kind === "plan" ? `${it.slug}.html` : it.slug}
-                />
-              }
-              spark={<Sparkline values={it.spark} />}
-              views={<RowViews count={it.views} />}
-              time={<RowTime date={it.createdAt} now={now} />}
-              actions={
-                <>
-                  <IconButton
-                    type="button"
-                    class="copy-btn"
-                    data-clipboard-text={url}
-                    title="Copy full URL"
-                    aria-label="Copy full URL"
-                  >
-                    <CopyIcon />
-                  </IconButton>
-                  <IconButton
-                    as="a"
+        <div id="recent-shares">
+          <script dangerouslySetInnerHTML={{ __html: VIEW_SWITCH }} />
+          {items.map((it) => {
+            const url = fullUrl(it.kind, it.slug);
+            return (
+              <ShareRow
+                badge={
+                  <ShareThumbnail
+                    kind={it.kind}
+                    id={it.id}
                     href={publicUrl(it.kind, it.slug)}
-                    title="Open"
-                    aria-label="Open"
-                  >
-                    <ArrowUpRightIcon />
-                  </IconButton>
-                </>
-              }
-            />
-          );
-        })}
-
+                    image={it.image}
+                  />
+                }
+                body={
+                  <div class="share-caption min-w-0">
+                    <div class="share-kind hidden items-center gap-1.5 text-xs font-semibold capitalize text-text-muted [&>span]:size-6 [&>span]:rounded-lg">
+                      <KindBadge kind={it.kind} size={14} />
+                      {it.kind === "shortlink" ? "link" : it.kind}
+                    </div>
+                    <RowBody
+                      href={publicUrl(it.kind, it.slug)}
+                      title={url}
+                      label={it.label}
+                      prefix={prefixFor(it.kind)}
+                      slug={it.kind === "plan" ? `${it.slug}.html` : it.slug}
+                    />
+                  </div>
+                }
+                spark={it.spark.some(Boolean) ? <Sparkline values={it.spark} /> : null}
+                views={<RowViews count={it.views} />}
+                time={<RowTime date={it.createdAt} now={now} />}
+                actions={
+                  <>
+                    <IconButton
+                      type="button"
+                      class="copy-btn"
+                      data-clipboard-text={url}
+                      title="Copy full URL"
+                      aria-label="Copy full URL"
+                    >
+                      <CopyIcon />
+                    </IconButton>
+                    <IconButton
+                      as="a"
+                      href={publicUrl(it.kind, it.slug)}
+                      title="Open"
+                      aria-label="Open"
+                    >
+                      <ArrowUpRightIcon />
+                    </IconButton>
+                  </>
+                }
+              />
+            );
+          })}
+        </div>
         {items.length === 0 && (
           <EmptyState title={meta.q ? "No matches" : "Nothing here yet"}>
             {meta.q
@@ -261,3 +297,25 @@ function prefixFor(kind: string): string {
   if (kind === "album") return "/a/";
   return "/s/";
 }
+
+const VIEW_SWITCH = `(() => {
+  const panel = document.getElementById("recent-shares");
+  const controls = document.getElementById("view-switch");
+  const key = "shareit.dashboard.view";
+  function show(view) {
+    panel.classList.toggle("share-grid", view === "grid");
+    for (const button of controls.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.view === view));
+    }
+  }
+  let view = "list";
+  try { if (localStorage.getItem(key) === "grid") view = "grid"; } catch {}
+  show(view);
+  controls.style.display = "flex";
+  controls.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    show(button.dataset.view);
+    try { localStorage.setItem(key, button.dataset.view); } catch {}
+  });
+})();`;
