@@ -512,6 +512,9 @@ you change `slug`.
 A short link at `{{SITE_URL}}/<slug>` redirects to its target; share that URL. Every visit is
 counted. JSON in, JSON out.
 
+On creation without an image, Shareit may visit the destination to capture a private admin
+thumbnail. Avoid submitting single-use URLs without a preview image.
+
 Fields:
 
 - `target` (string, required) — the `http://` or `https://` URL to redirect to.

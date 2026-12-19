@@ -10,6 +10,7 @@ process.env.DB_PATH = join(dir, "test.db");
 process.env.UPLOAD_DIR = join(dir, "uploads");
 process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = "temporary-admin-test-key";
+process.env.LINK_SCREENSHOTS = "off";
 process.env.FILE_MAX_BYTES = "1024";
 process.env.PUBLIC_URL = "https://share.test";
 
@@ -991,5 +992,163 @@ describe("dynamic plans", () => {
     expect(await json(await rpc(plan.slug, { op: "get", path: "rows/r1" }))).toEqual({
       exists: false,
     });
+  });
+});
+
+describe("admin link thumbnails", () => {
+  const adminHeaders = { "X-API-Key": process.env.ADMIN_API_KEY!, "X-Requested-With": "Shareit" };
+  const admin = (path: string, method = "GET") =>
+    app.fetch(new Request("http://localhost/admin/" + path, { headers: adminHeaders, method }));
+  test("private screenshots follow the target and survive a failed refresh", async () => {
+    const { thumbnailPath } = await import("@/lib/link-thumbnail");
+    const target = "https://example.org/test-thumbnail";
+    const link = await json(
+      await call("POST", "/api/links", { json: { target, slug: "thumb-test" } }),
+    );
+    const path = "links/" + link.id + "/thumbnail";
+    expect((await admin(path)).status).toBe(404);
+    await Bun.write(thumbnailPath({ id: String(link.id), target }), "fixture");
+    expect((await call("GET", "/admin/" + path)).status).toBe(302);
+    expect((await admin(path, "POST")).status).toBe(502);
+    const res = await admin(path);
+    expect(res.headers.get("Content-Type")).toBe("image/webp");
+    expect(await res.text()).toBe("fixture");
+    const html = await (await admin("links")).text();
+    expect(html).toContain('src="/admin/' + path + '"');
+    await call("PATCH", "/api/links/thumb-test", {
+      json: { target: "https://example.org/changed" },
+    });
+    expect((await admin(path)).status).toBe(404);
+  });
+  test("blocks internal addresses and keeps supplied preview images", async () => {
+    const { publicAddress, previewImage } = await import("@/lib/link-thumbnail");
+    for (const ip of [
+      "127.0.0.1",
+      "10.0.0.1",
+      "192.168.0.1",
+      "172.16.0.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "::1",
+      "0.0.0.0",
+      "::ffff:127.0.0.1",
+    ])
+      expect(publicAddress(ip)).toBe(false);
+    const link = {
+      id: "video",
+      target: "https://youtu.be/PCV59KRO6z8",
+      expiresAt: null,
+      image: null,
+    };
+    expect(previewImage(link)).toContain("i.ytimg.com/vi/PCV59KRO6z8/");
+    expect(previewImage({ ...link, image: "https://example.org/image.jpg" })).toBe(
+      "https://example.org/image.jpg",
+    );
+  });
+});
+
+describe("saved link details", () => {
+  const headers = { "X-API-Key": process.env.ADMIN_API_KEY!, "Content-Type": "application/json" };
+  const admin = (path: string, body?: unknown) =>
+    app.fetch(
+      new Request("http://localhost/admin/links/" + path + "/details", {
+        method: body === undefined ? "GET" : "PATCH",
+        headers,
+        body: JSON.stringify(body),
+      }),
+    );
+
+  test("edits are admin-only and cannot change the destination or slug", async () => {
+    const link = await json(
+      await call("POST", "/api/links", {
+        json: { target: "https://example.com/edit", title: "Before" },
+      }),
+    );
+    const id = String(link.id);
+    expect(
+      (await call("PATCH", "/admin/links/" + id + "/details", { json: { title: "Wrong key" } }))
+        .status,
+    ).toBe(302);
+    for (const patch of [
+      { target: "https://example.org" },
+      { slug: "changed" },
+      { title: "x".repeat(201) },
+      { description: "x".repeat(1001) },
+    ]) {
+      expect((await admin(id, patch)).status).toBe(400);
+    }
+    expect(await json(await admin(id, { description: "Edited" }))).toMatchObject({
+      title: "Before",
+      description: "Edited",
+      target: link.target,
+    });
+    expect(await json(await admin(id, { title: "" }))).toMatchObject({
+      title: null,
+      description: "Edited",
+    });
+  });
+
+  test("immediate saves reuse an in-flight draft and respect subsequent edits", async () => {
+    const original = process.env.OLLAMA_URL;
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let calls = 0;
+    const ollama = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch() {
+        calls++;
+        started.resolve();
+        await finish.promise;
+        return Response.json({
+          response: JSON.stringify({ title: "Draft", description: "Generated" }),
+        });
+      },
+    });
+    try {
+      process.env.OLLAMA_URL = ollama.url.origin;
+      const token = crypto.randomUUID();
+      const target = "https://example.com/queued";
+      const inflight = app.fetch(
+        new Request("http://localhost/admin/api/link-suggestions", {
+          method: "POST",
+          headers: { ...headers, "X-Link-Draft": token },
+          body: JSON.stringify({ target }),
+        }),
+      );
+      await started.promise;
+      const save = await app.fetch(
+        new Request("http://localhost/admin/links", {
+          method: "POST",
+          headers: { "X-API-Key": process.env.ADMIN_API_KEY! },
+          body: new URLSearchParams({
+            slug: "queued",
+            target,
+            generateTitle: "1",
+            generateDescription: "1",
+            draftToken: token,
+          }),
+        }),
+      );
+      expect(save.status).toBe(302);
+      const row = await json(await call("GET", "/api/links/queued"));
+      const id = String(row.id);
+      expect(await json(await admin(id))).toMatchObject({ pending: true });
+      // Explicitly clearing an already empty title must still prevent an AI overwrite.
+      expect((await admin(id, { title: "" })).status).toBe(200);
+      finish.resolve();
+      await inflight;
+      expect(await json(await admin(id))).toMatchObject({
+        pending: false,
+        title: null,
+        description: "Generated",
+      });
+      expect(calls).toBe(1);
+    } finally {
+      finish.resolve();
+      ollama.stop(true);
+      if (original === undefined) delete process.env.OLLAMA_URL;
+      else process.env.OLLAMA_URL = original;
+    }
   });
 });

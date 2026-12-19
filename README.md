@@ -50,8 +50,19 @@ Visit `http://localhost:3213`, log in, and start sharing.
 
 ### Optional AI suggestions for short links
 
-On the admin Links form, enter a destination and choose **Suggest with AI**.
-Apply either draft, edit it, and save as usual. Suggestions use the hostname,
+Paste a destination into the admin Links form. The original preview appears
+first, then AI drafts fill in untouched fields. Undo either draft independently
+or choose **Try again** for another version. Manual edits are preserved.
+**Create link** saves immediately. The server finishes any pending preview and
+AI draft in the background and updates only untouched fields. Manual edits and
+explicitly restored originals take precedence. You can close the tab. Pending
+jobs are in memory, so a server restart can interrupt them.
+
+Use the pencil on any saved link to edit its title and description, regenerate
+a draft or undo it. **Save changes** applies the text. The destination is
+read-only. Screenshot capture saves independently, even if you cancel text edits.
+
+Suggestions use the hostname,
 path, available page preview metadata and text in the form. For YouTube videos, Shareit uses the video ID to request public title, channel,
 duration and description from YouTube, falling back to oEmbed for basic details.
 No API key is needed. The preview caches up to 128 videos for five minutes.
@@ -64,6 +75,20 @@ The server defaults to `OLLAMA_URL=http://127.0.0.1:11434` and
 host. For development with a remote host, forward the port over SSH
 (`ssh -N -L 127.0.0.1:11434:127.0.0.1:11434 user@host`).
 Manual link creation works without Ollama.
+
+### Link thumbnails
+
+New links created in the admin form or API keep supplied images and YouTube
+thumbnails. Otherwise Shareit queues a screenshot after saving. This visits the
+destination and may consume a single-use URL. Set `LINK_SCREENSHOTS=off` to
+disable capture. Active links have a capture button in the Edit link dialog. A successful capture takes precedence in that list only.
+
+Install Google Chrome on the server with its sandbox enabled. Playwright renders
+public HTTP(S) HTML using static images, styles and fonts. JavaScript, credentials,
+nonstandard ports and private addresses are excluded. Sites requiring scripts
+or login may have incomplete previews. The queue is in memory and processes one
+page at a time. Retry interrupted captures manually. Admin-only WebP files live
+under `UPLOAD_DIR/link-thumbnails`.
 
 ## Routes
 

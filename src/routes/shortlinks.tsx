@@ -7,11 +7,13 @@ import { apiExpiresAt, apiSlug, freeSlug, httpUrl, isExpired } from "@/lib/api-f
 import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
+import { previewImage, queueThumbnail, savedThumbnail } from "@/lib/link-thumbnail";
 import { linkContext, suggestLink } from "@/lib/link-suggestions";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
-import { youtubeId, youtubeVideo } from "@/lib/youtube";
+import { linkPreview } from "@/lib/link-preview";
+import { finishLink, pendingLink, protectEdits, startDraft } from "@/lib/link-background";
 import { type LinkRow, Links } from "@/views/pages";
 
 type Shortlink = typeof schema.shortlinks.$inferSelect;
@@ -54,7 +56,12 @@ shortlinksAdmin.post("/api/link-suggestions", async (c) => {
   const body = await readJson(c, linkContext);
   if ("error" in body) return c.json({ error: body.error }, 400);
   try {
-    return c.json(await suggestLink(body.data, c.req.raw.signal));
+    const token = c.req.header("X-Link-Draft");
+    return c.json(
+      await (token && z.uuid().safeParse(token).success
+        ? startDraft(body.data, token)
+        : suggestLink(body.data, c.req.raw.signal)),
+    );
   } catch {
     return c.json(
       { error: "Couldn’t generate suggestions. Try again or enter the details yourself." },
@@ -70,56 +77,8 @@ shortlinksAdmin.get("/api/link-preview", async (c) => {
   if (!target.success) {
     return c.json({ error: "invalid url" }, 400);
   }
-  const destination = new URL(target.data);
-  const id = youtubeId(destination);
-  if (id) {
-    const video = await youtubeVideo(destination, c.req.raw.signal);
-    if (video) return c.json({ ...video, image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
-  }
-  const cred = process.env.URLMETA_BEARER;
-  if (!cred) return c.json({ error: "URLMETA_BEARER not configured" }, 500);
-  // urlmeta uses HTTP Basic auth. Accept either `accountID:secret` (we'll encode)
-  // or an already base64-encoded value.
-  const basic = cred.includes(":") ? Buffer.from(cred).toString("base64") : cred;
-
-  try {
-    const upstream = `https://api.urlmeta.org/?url=${encodeURIComponent(url)}`;
-    const res = await fetch(upstream, {
-      headers: { Authorization: `Basic ${basic}` },
-      signal: AbortSignal.timeout(20000),
-    });
-    const bodyText = await res.text();
-    console.log("[link-preview] urlmeta", res.status, bodyText.slice(0, 300));
-    if (!res.ok) {
-      return c.json({ error: `urlmeta ${res.status}`, upstreamBody: bodyText.slice(0, 500) }, 502);
-    }
-    let data: {
-      result?: { status?: string; reason?: string };
-      meta?: { title?: string; description?: string; image?: string };
-    };
-    try {
-      data = JSON.parse(bodyText);
-    } catch {
-      return c.json(
-        { error: "urlmeta: non-JSON response", upstreamBody: bodyText.slice(0, 500) },
-        502,
-      );
-    }
-    if (data.result?.status !== "OK") {
-      return c.json(
-        { error: `urlmeta: ${data.result?.reason ?? "non-OK"}`, upstream: data.result },
-        502,
-      );
-    }
-    const m = data.meta ?? {};
-    return c.json({
-      title: m.title ?? null,
-      description: m.description ?? null,
-      image: m.image ?? null,
-    });
-  } catch (e) {
-    return c.json({ error: e instanceof Error ? e.message : "fetch failed" }, 502);
-  }
+  const preview = await linkPreview(target.data, c.req.raw.signal).catch(() => null);
+  return preview ? c.json(preview) : c.json({ error: "No preview available" }, 502);
 });
 
 shortlinksAdmin.get("/links", (c) => {
@@ -163,7 +122,8 @@ shortlinksAdmin.get("/links", (c) => {
       title: l.title,
       pageTitle: l.pageTitle,
       description: l.description,
-      image: l.image,
+      image: previewImage(l),
+      pending: pendingLink(l.id),
       expiresAt: l.expiresAt,
       createdAt: l.createdAt,
       views: eventStats?.views ?? 0,
@@ -181,7 +141,8 @@ shortlinksAdmin.post("/links", async (c) => {
   if (!parsed.success) return c.text("Invalid input", 400);
   const slug = parsed.data.slug || freeSlug(linkSlugTaken);
   if (linkSlugTaken(slug)) return c.text("Slug is already taken", 409);
-  db.insert(schema.shortlinks)
+  const row = db
+    .insert(schema.shortlinks)
     .values({
       id: newId(),
       slug,
@@ -191,8 +152,85 @@ shortlinksAdmin.post("/links", async (c) => {
       description: parsed.data.description || null,
       image: parsed.data.image || null,
     })
-    .run();
+    .returning()
+    .get();
+  const fields = new Set<"title" | "description">();
+  if (form.generateTitle === "1") fields.add("title");
+  if (form.generateDescription === "1") fields.add("description");
+  if (fields.size || form.needsPreview === "1") {
+    finishLink(
+      row,
+      fields,
+      form.needsPreview === "1",
+      typeof form.draftToken === "string" ? form.draftToken : undefined,
+    );
+  } else if (!previewImage(row)) void queueThumbnail(row);
   return c.redirect("/admin/links");
+});
+
+function linkById(id: string) {
+  return db.select().from(schema.shortlinks).where(eq(schema.shortlinks.id, id)).get();
+}
+
+const editFields = z.strictObject({
+  title: z.string().trim().max(200).optional(),
+  description: z.string().trim().max(1000).optional(),
+});
+
+function details(row: Shortlink) {
+  return {
+    id: row.id,
+    target: row.target,
+    title: row.title,
+    pageTitle: row.pageTitle,
+    description: row.description,
+    image: previewImage(row),
+    pending: pendingLink(row.id),
+  };
+}
+
+shortlinksAdmin.get("/links/:id/details", (c) => {
+  const row = linkById(c.req.param("id"));
+  c.header("Cache-Control", "no-store");
+  return row ? c.json(details(row)) : c.notFound();
+});
+
+shortlinksAdmin.patch("/links/:id/details", async (c) => {
+  const body = await readJson(c, editFields);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  const row = linkById(c.req.param("id"));
+  if (!row) return c.notFound();
+  const { title, description } = body.data;
+  if (title === undefined && description === undefined) return c.json(details(row));
+  protectEdits(row.id, body.data);
+  const updated = db
+    .update(schema.shortlinks)
+    .set({
+      title: title === undefined ? undefined : title || null,
+      description: description === undefined ? undefined : description || null,
+    })
+    .where(eq(schema.shortlinks.id, row.id))
+    .returning()
+    .get();
+  return c.json(details(updated));
+});
+
+shortlinksAdmin.post("/links/:id/thumbnail", async (c) => {
+  if (c.req.header("X-Requested-With") !== "Shareit") return c.text("Invalid request", 400);
+  const row = linkById(c.req.param("id"));
+  if (!row) return c.notFound();
+  if (!(await queueThumbnail(row))) return c.json({ error: "Could not capture this page." }, 502);
+  return c.json({ ok: true });
+});
+
+shortlinksAdmin.get("/links/:id/thumbnail", async (c) => {
+  const row = linkById(c.req.param("id"));
+  if (!row) return c.notFound();
+  const file = await savedThumbnail(row);
+  if (!(await file.exists())) return c.notFound();
+  return new Response(file, {
+    headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store" },
+  });
 });
 
 shortlinksAdmin.post("/links/:id/expire", (c) => {
@@ -290,6 +328,7 @@ linkApi.post("/links", async (c) => {
     })
     .returning()
     .get();
+  if (!previewImage(row)) void queueThumbnail(row);
   return c.json(linkJson(row), 201);
 });
 
@@ -306,6 +345,7 @@ linkApi.patch("/links/:slug", async (c) => {
   const d = body.data;
   const slug = d.slug ?? row.slug;
   if (linkSlugTaken(slug, row.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  protectEdits(row.id, d);
   // undefined keeps the stored value; null or "" clears an optional field.
   const keep = <T,>(next: T | undefined, current: T) =>
     next === undefined ? current : next || null;

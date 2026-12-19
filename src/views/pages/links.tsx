@@ -2,7 +2,15 @@ import type { FC } from "hono/jsx";
 import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
 import { IconButton } from "@/components/icon-button";
-import { ArrowUpRightIcon, CopyIcon, RotateIcon, TrashIcon } from "@/components/icons";
+import {
+  ArrowUpRightIcon,
+  CopyIcon,
+  ImageIcon,
+  PencilIcon,
+  RotateIcon,
+  TrashIcon,
+  XIcon,
+} from "@/components/icons";
 import { Input } from "@/components/input";
 import { InputGroup } from "@/components/input-group";
 import { KindBadge } from "@/components/kind-badge";
@@ -19,9 +27,14 @@ import {
   ShareListHead,
   ShareRow,
 } from "@/components/share-list";
+import { Textarea } from "@/components/textarea";
 import { Sparkline } from "@/components/sparkline";
 import { fullUrl, siteUrl } from "@/lib/config";
+import { staticUrl } from "@/lib/static-url";
 import { Layout } from "@/views/layout";
+
+const modalSrc = await staticUrl("edit-link.js");
+const editorSrc = await staticUrl("link-editor.js");
 
 export type LinkRow = {
   id: string;
@@ -31,6 +44,7 @@ export type LinkRow = {
   pageTitle: string | null;
   description: string | null;
   image: string | null;
+  pending: boolean;
   expiresAt: Date | null;
   createdAt: Date;
   views: number;
@@ -53,7 +67,7 @@ export const Links: FC<{
           id="create-link-form"
           method="post"
           action="/admin/links"
-          class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr] [&>div]:min-w-0"
+          class="grid gap-4 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] [&>div]:min-w-0"
         >
           <div>
             <Label for="target">Target URL</Label>
@@ -78,90 +92,58 @@ export const Links: FC<{
               />
             </InputGroup>
           </div>
-          <div>
-            <Label for="title">
-              Title <span class="font-normal text-(--color-text-soft)">(optional)</span>
-            </Label>
-            <Input
-              id="title"
-              type="text"
-              name="title"
-              maxlength={200}
-              placeholder="Defaults to the page title"
-            />
-          </div>
           <input type="hidden" id="pageTitle" name="pageTitle" value="" />
-          <div class="sm:col-span-2">
-            <Label for="description">
-              Description <span class="font-normal text-(--color-text-soft)">(optional)</span>
-            </Label>
-            <Input
-              id="description"
-              name="description"
-              maxlength={1000}
-              placeholder="What is this link about?"
-            />
-          </div>
           <input type="hidden" id="image" name="image" value="" />
-          <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-1">
-            <Button id="suggest-link" variant="ghost">
-              Suggest with AI
-            </Button>
-            <Button type="submit">Create link</Button>
-          </div>
-          <p
-            id="suggest-status"
-            role="status"
-            class="col-span-full text-sm text-(--color-text-soft) empty:hidden"
-          ></p>
-          <div
-            id="link-draft"
-            hidden
-            class="col-span-full space-y-3 rounded-xl border border-(--color-border) bg-(--color-bg-sunken) p-3"
-          >
-            <div class="flex items-center justify-between">
-              <strong class="text-sm">AI suggestions</strong>
-              <Button id="dismiss-draft" size="sm" variant="ghost">
-                Dismiss
-              </Button>
-            </div>
-            {["title", "description"].map((field) => (
-              <div class="flex flex-wrap items-center gap-2">
-                <p id={`draft-${field}`} class="min-w-0 flex-1 basis-56 text-sm break-words"></p>
-                <Button id={`use-${field}`} size="sm" variant="ghost">
-                  Use {field}
-                </Button>
+          <div class="col-span-full flex flex-col gap-4 border-t border-border pt-4 sm:flex-row">
+            <img
+              id="link-preview-img"
+              alt=""
+              hidden
+              referrerpolicy="no-referrer"
+              class="aspect-video w-32 shrink-0 self-start rounded-xl bg-bg-sunken object-cover sm:mt-7 sm:w-44 lg:w-56"
+            />
+            <div class="min-w-0 flex-1 space-y-3">
+              <p
+                id="link-preview-host"
+                class="truncate text-xs font-semibold text-text-muted empty:hidden"
+              ></p>
+              <div>
+                <DraftLabel field="title" label="Title" />
+                <Input
+                  id="title"
+                  name="title"
+                  maxlength={200}
+                  placeholder="Defaults to the page title"
+                />
               </div>
-            ))}
+              <div>
+                <DraftLabel field="description" label="Description" />
+                <Textarea
+                  id="description"
+                  name="description"
+                  maxlength={1000}
+                  rows={3}
+                  class="block resize-y font-sans!"
+                  placeholder="What is this link about?"
+                />
+              </div>
+            </div>
+          </div>
+          <div class="col-span-full flex flex-wrap items-center gap-3">
+            <p
+              id="suggest-status"
+              role="status"
+              class="min-w-0 text-sm text-text-muted empty:hidden"
+            ></p>
+            <Button id="suggest-link" variant="ghost" size="sm" hidden>
+              Try again
+            </Button>
+            <Button class="ml-auto" type="submit">
+              Create link
+            </Button>
           </div>
         </form>
-        <div
-          id="link-preview"
-          class="mt-4 flex items-start gap-3 rounded-xl border border-(--color-border) bg-(--color-bg-sunken) p-3"
-          hidden
-        >
-          <img
-            id="link-preview-img"
-            alt=""
-            referrerpolicy="no-referrer"
-            class="h-[88px] w-[88px] shrink-0 rounded-lg bg-black/5 object-cover"
-          />
-          <div class="flex min-w-0 flex-col gap-1">
-            <div
-              id="link-preview-title"
-              class="line-clamp-2 text-base font-semibold leading-snug"
-            />
-            <div
-              id="link-preview-desc"
-              class="line-clamp-2 text-sm leading-snug text-(--color-text-soft)"
-            />
-            <div
-              id="link-preview-host"
-              class="text-xs uppercase tracking-wide text-(--color-text-soft)"
-            />
-          </div>
-        </div>
-        <LinkPreviewScript />
+        <script src={editorSrc} defer />
       </CreateBar>
       <ShareList>
         <ShareListHead title="Your links" count={meta.total} noun="link" matching={meta.q}>
@@ -171,30 +153,48 @@ export const Links: FC<{
         {rows.map((r) => {
           const url = fullUrl("shortlink", r.slug);
           const expired = !!(r.expiresAt && r.expiresAt <= now);
-          const sub =
-            r.description || (r.title && r.pageTitle) ? (
-              <>
-                {r.title && r.pageTitle && (
-                  <span class="font-medium text-(--color-text)">{r.pageTitle}</span>
-                )}
-                {r.title && r.pageTitle && r.description && <span class="opacity-60"> · </span>}
-                {r.description && <span>{r.description}</span>}
-              </>
-            ) : undefined;
+          const subtitle = [r.title && r.pageTitle !== r.title ? r.pageTitle : null, r.description]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <ShareRow
               status={expired ? "Expired" : undefined}
-              badge={r.image ? null : <KindBadge kind="shortlink" />}
+              badge={
+                <a href={`/${r.slug}`} aria-label={`Open /${r.slug}`}>
+                  <img
+                    id={`thumb-${r.id}`}
+                    src={r.image ?? undefined}
+                    hidden={!r.image}
+                    alt=""
+                    loading="lazy"
+                    referrerpolicy="no-referrer"
+                    class="peer aspect-video w-24 rounded-lg bg-(--color-bg-sunken) object-cover sm:w-36"
+                    onerror="this.hidden=true"
+                  />
+                  <span class="hidden peer-[[hidden]]:block">
+                    <KindBadge kind="shortlink" />
+                  </span>
+                </a>
+              }
               body={
-                <RowBody
-                  href={`/${r.slug}`}
-                  title={r.description ?? r.target}
-                  label={r.title ?? r.pageTitle ?? r.target}
-                  prefix="/"
-                  slug={r.slug}
-                  thumb={r.image}
-                  sub={sub}
-                />
+                <div class="min-w-0" id={`body-${r.id}`}>
+                  <RowBody
+                    href={`/${r.slug}`}
+                    title={r.description ?? r.target}
+                    label={<span data-link-title>{r.title ?? r.pageTitle ?? r.target}</span>}
+                    prefix="/"
+                    slug={r.slug}
+                    sub={<span data-link-description>{subtitle}</span>}
+                  />
+                  <span
+                    role="status"
+                    hidden={!r.pending}
+                    data-pending
+                    class="text-xs text-text-muted"
+                  >
+                    Finishing link details…
+                  </span>
+                </div>
               }
               spark={<Sparkline values={r.spark} />}
               views={<RowViews count={r.views} />}
@@ -212,6 +212,15 @@ export const Links: FC<{
                   </IconButton>
                   <IconButton as="a" href={`/${r.slug}`} title="Open" aria-label="Open">
                     <ArrowUpRightIcon />
+                  </IconButton>
+                  <IconButton
+                    type="button"
+                    data-edit-link={r.id}
+                    data-expired={expired ? "yes" : "no"}
+                    title="Edit link"
+                    aria-label={`Edit /${r.slug}`}
+                  >
+                    <PencilIcon />
                   </IconButton>
                   <form method="post" action={`/admin/links/${r.id}/expire`}>
                     <IconButton
@@ -239,136 +248,95 @@ export const Links: FC<{
       </ShareList>
 
       <ClipboardScript />
+      <dialog
+        id="edit-link"
+        aria-labelledby="edit-heading"
+        class="m-auto max-h-[90dvh] w-[min(36rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-border bg-white p-0 text-text shadow-paper backdrop:bg-slate-950/40"
+      >
+        <form id="edit-link-form" class="space-y-4 p-5 sm:p-6">
+          <div class="flex items-center justify-between">
+            <h2 id="edit-heading" class="font-display text-2xl font-bold">
+              Edit link
+            </h2>
+            <IconButton type="button" data-close aria-label="Close">
+              <XIcon />
+            </IconButton>
+          </div>
+          <div>
+            <Label for="edit-target">Destination</Label>
+            <Input id="edit-target" readonly class="bg-bg-sunken! text-text-muted!" />
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <img
+              id="edit-image"
+              hidden
+              alt=""
+              referrerpolicy="no-referrer"
+              class="aspect-video w-36 rounded-lg object-cover"
+            />
+            {process.env.LINK_SCREENSHOTS !== "off" && (
+              <Button id="edit-capture" variant="ghost" size="sm">
+                <ImageIcon /> Capture screenshot
+              </Button>
+            )}
+            <span role="status" id="capture-status" class="text-xs text-text-muted empty:hidden" />
+          </div>
+          <div>
+            <Label for="edit-title">Title</Label>
+            <Input id="edit-title" maxlength={200} />
+          </div>
+          <div>
+            <Label for="edit-description">Description</Label>
+            <Textarea
+              id="edit-description"
+              rows={4}
+              maxlength={1000}
+              class="block resize-y font-sans!"
+            />
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <Button id="edit-generate" size="sm" variant="ghost">
+              Regenerate with AI
+            </Button>
+            <button
+              type="button"
+              hidden
+              id="edit-undo"
+              class="cursor-pointer text-sm font-semibold text-primary"
+            >
+              Undo draft
+            </button>
+          </div>
+          <p role="status" id="edit-status" class="text-sm text-text-muted empty:hidden"></p>
+          <div class="flex justify-end gap-2 border-t border-border pt-4">
+            <Button variant="ghost" data-close>
+              Cancel
+            </Button>
+            <Button type="submit" id="edit-save">
+              Save changes
+            </Button>
+          </div>
+        </form>
+      </dialog>
+      <script src={modalSrc} defer />
     </Layout>
   );
 };
 
-const LinkPreviewScript: FC = () => (
-  <script
-    dangerouslySetInnerHTML={{
-      __html: `
-        (function () {
-          const form = document.getElementById('create-link-form');
-          if (!form) return;
-          const target = form.querySelector('#target');
-          const titleEl = form.querySelector('#title');
-          const pageTitleEl = form.querySelector('#pageTitle');
-          const descEl = form.querySelector('#description');
-          const imgEl = form.querySelector('#image');
-          const preview = document.getElementById('link-preview');
-          const pImg = document.getElementById('link-preview-img');
-          const pTitle = document.getElementById('link-preview-title');
-          const pDesc = document.getElementById('link-preview-desc');
-          const pHost = document.getElementById('link-preview-host');
-          function hostOf(u) { try { return new URL(u).host; } catch { return ''; } }
-          const suggest = form.querySelector('#suggest-link');
-          const status = form.querySelector('#suggest-status');
-          const draft = form.querySelector('#link-draft');
-          const placeholder = titleEl.placeholder;
-          let previewRequest;
-          let generation;
-          let autoDescription = '';
-          let autoTitle = '';
-
-          function dismiss() {
-            draft.hidden = true;
-            status.textContent = '';
-          }
-          form.querySelector('#dismiss-draft').onclick = dismiss;
-          target.addEventListener('input', () => {
-            previewRequest?.abort();
-            generation?.abort();
-            previewRequest = generation = null;
-            target.classList.remove('animate-pulse');
-            suggest.disabled = false;
-            dismiss();
-            if (titleEl.value === autoTitle) titleEl.value = '';
-            if (descEl.value === autoDescription) descEl.value = '';
-            autoTitle = autoDescription = '';
-            pageTitleEl.value = imgEl.value = '';
-            titleEl.placeholder = placeholder;
-            preview.hidden = true;
-          });
-
-          function fetchPreview() {
-            const url = target.value.trim();
-            if (!/^https?:[/][/]/i.test(url) || !target.validity.valid) return;
-            if (previewRequest) return previewRequest.ready;
-            const request = new AbortController();
-            previewRequest = request;
-            target.classList.add('animate-pulse');
-            request.ready = (async () => {
-              try {
-                const res = await fetch('/admin/api/link-preview?url=' + encodeURIComponent(url), { signal: request.signal });
-                if (!res.ok) return;
-                const data = await res.json();
-                if (request.signal.aborted || target.value.trim() !== url) return;
-                pageTitleEl.value = (data.title || '').slice(0, 500);
-                titleEl.placeholder = pageTitleEl.value || placeholder;
-                if (!descEl.value) descEl.value = autoDescription = (data.description || '').slice(0, 1000);
-                imgEl.value = data.image || '';
-                pTitle.textContent = data.title || '';
-                pDesc.textContent = data.description || '';
-                pHost.textContent = [data.channel, hostOf(url)].filter(Boolean).join(' · ');
-                pImg.hidden = !data.image;
-                if (data.image) pImg.src = data.image;
-                else pImg.removeAttribute('src');
-                preview.hidden = !(data.title || data.description || data.image);
-              } catch {} finally {
-                if (!request.signal.aborted) target.classList.remove('animate-pulse');
-              }
-            })();
-            return request.ready;
-          }
-
-          suggest.onclick = async () => {
-            if (!target.reportValidity()) return;
-            const url = target.value.trim();
-            dismiss();
-            if (!/^https?:[/][/]/i.test(url)) {
-              status.textContent = 'Enter an HTTP or HTTPS link.';
-              return;
-            }
-            const request = new AbortController();
-            generation = request;
-            suggest.disabled = true;
-            status.textContent = 'Preparing suggestions… You can still create the link.';
-            try {
-              await fetchPreview();
-              if (request.signal.aborted) return;
-              const res = await fetch('/admin/api/link-suggestions', {
-                method: 'POST', signal: request.signal,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({target:url, title:titleEl.value, pageTitle:pageTitleEl.value, description:descEl.value})
-              });
-              if (!res.ok) throw new Error();
-              const data = await res.json();
-              if (request.signal.aborted || target.value.trim() !== url) return;
-              status.textContent = '';
-              for (const field of ['title', 'description']) {
-                form.querySelector('#draft-' + field).textContent = data[field];
-                const button = form.querySelector('#use-' + field);
-                button.disabled = false;
-                button.onclick = () => {
-                  if (field === 'title') titleEl.value = autoTitle = data.title;
-                  else descEl.value = autoDescription = data.description;
-                  button.disabled = true;
-                  if (draft.querySelectorAll('button:disabled').length === 2) dismiss();
-                };
-              }
-              draft.hidden = false;
-            } catch {
-              if (!request.signal.aborted) status.textContent = 'Suggestions unavailable. Try again or enter the details yourself.';
-            } finally {
-              if (!request.signal.aborted) suggest.disabled = false;
-            }
-          };
-          target.addEventListener('blur', fetchPreview);
-          target.addEventListener('paste', () => setTimeout(fetchPreview, 50));
-        })();
-      `,
-    }}
-  />
+const DraftLabel: FC<{ field: string; label: string }> = ({ field, label }) => (
+  <div class="flex items-baseline justify-between">
+    <Label for={field}>
+      {label} <span class="font-normal text-text-muted">(optional)</span>
+    </Label>
+    <button
+      type="button"
+      id={`undo-${field}`}
+      hidden
+      class="cursor-pointer text-xs font-semibold text-primary hover:underline"
+    >
+      Undo {field}
+    </button>
+  </div>
 );
 
 function hostOf(url: string): string {

@@ -93,7 +93,7 @@ export const ShareRow: FC<ShareRowProps> = ({
 export const RowBody: FC<{
   href: string;
   title?: string;
-  label: string;
+  label: PropsWithChildren["children"];
   prefix: string;
   slug: string;
   slugSuffix?: string;
