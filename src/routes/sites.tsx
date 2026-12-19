@@ -85,7 +85,12 @@ sitesAdmin.get("/sites", (c) => {
   const pq = readPageQuery(c);
   const pat = likePattern(pq.q);
   const where = pq.q ? or(like(sites.slug, pat), like(sites.filename, pat)) : undefined;
-  const total = db.select({ n: sql<number>`count(*)` }).from(sites).where(where).get()?.n ?? 0;
+  const total =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(sites)
+      .where(where)
+      .get()?.n ?? 0;
   const page = db
     .select()
     .from(sites)

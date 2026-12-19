@@ -113,7 +113,11 @@ pollsAdmin.get("/polls", (c) => {
     ? or(like(schema.polls.slug, likePattern(pq.q)), like(schema.polls.title, likePattern(pq.q)))
     : undefined;
   const total =
-    db.select({ n: sql<number>`count(*)` }).from(schema.polls).where(where).get()?.n ?? 0;
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.polls)
+      .where(where)
+      .get()?.n ?? 0;
   const polls = db
     .select()
     .from(schema.polls)

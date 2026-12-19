@@ -101,7 +101,11 @@ albumsAdmin.get("/albums", (c) => {
     ? or(like(schema.albums.slug, likePattern(pq.q)), like(schema.albums.title, likePattern(pq.q)))
     : undefined;
   const total =
-    db.select({ n: sql<number>`count(*)` }).from(schema.albums).where(where).get()?.n ?? 0;
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.albums)
+      .where(where)
+      .get()?.n ?? 0;
   const albums = db
     .select()
     .from(schema.albums)

@@ -111,7 +111,11 @@ shortlinksAdmin.get("/links", (c) => {
     : undefined;
 
   const total =
-    db.select({ n: sql<number>`count(*)` }).from(schema.shortlinks).where(where).get()?.n ?? 0;
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.shortlinks)
+      .where(where)
+      .get()?.n ?? 0;
 
   const links = db
     .select()

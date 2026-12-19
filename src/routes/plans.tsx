@@ -226,7 +226,11 @@ plansAdmin.get("/plans", (c) => {
     ? or(like(schema.plans.slug, likePattern(pq.q)), like(schema.plans.title, likePattern(pq.q)))
     : undefined;
   const total =
-    db.select({ n: sql<number>`count(*)` }).from(schema.plans).where(where).get()?.n ?? 0;
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.plans)
+      .where(where)
+      .get()?.n ?? 0;
   const all = db
     .select()
     .from(schema.plans)

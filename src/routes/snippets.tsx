@@ -79,7 +79,11 @@ snippetsAdmin.get("/snippets", (c) => {
     : undefined;
 
   const total =
-    db.select({ n: sql<number>`count(*)` }).from(schema.snippets).where(where).get()?.n ?? 0;
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.snippets)
+      .where(where)
+      .get()?.n ?? 0;
 
   const all = db
     .select()

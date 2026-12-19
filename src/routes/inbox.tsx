@@ -109,7 +109,11 @@ inboxAdmin.get("/inbox", (c) => {
     : undefined;
 
   const total =
-    db.select({ n: sql<number>`count(*)` }).from(schema.inbox).where(where).get()?.n ?? 0;
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.inbox)
+      .where(where)
+      .get()?.n ?? 0;
 
   const all = db
     .select()

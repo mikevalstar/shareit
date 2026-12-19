@@ -83,13 +83,41 @@ admin.get("/", (c) => {
     .orderBy(desc(schema.albums.createdAt))
     .all();
 
-  const totalEvents = db.select({ n: sql<number>`count(*)` }).from(schema.events).get()?.n ?? 0;
-  const totalLinks = db.select({ n: sql<number>`count(*)` }).from(schema.shortlinks).get()?.n ?? 0;
-  const totalFiles = db.select({ n: sql<number>`count(*)` }).from(schema.files).get()?.n ?? 0;
-  const totalSnippets = db.select({ n: sql<number>`count(*)` }).from(schema.snippets).get()?.n ?? 0;
-  const totalPlans = db.select({ n: sql<number>`count(*)` }).from(schema.plans).get()?.n ?? 0;
-  const totalPolls = db.select({ n: sql<number>`count(*)` }).from(schema.polls).get()?.n ?? 0;
-  const totalAlbums = db.select({ n: sql<number>`count(*)` }).from(schema.albums).get()?.n ?? 0;
+  const totalEvents =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.events)
+      .get()?.n ?? 0;
+  const totalLinks =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.shortlinks)
+      .get()?.n ?? 0;
+  const totalFiles =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.files)
+      .get()?.n ?? 0;
+  const totalSnippets =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.snippets)
+      .get()?.n ?? 0;
+  const totalPlans =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.plans)
+      .get()?.n ?? 0;
+  const totalPolls =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.polls)
+      .get()?.n ?? 0;
+  const totalAlbums =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.albums)
+      .get()?.n ?? 0;
 
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -190,7 +218,10 @@ admin.get("/", (c) => {
         links: totalLinks,
         files: totalFiles,
         sites: pat
-          ? (db.select({ n: sql<number>`count(*)` }).from(schema.sites).get()?.n ?? 0)
+          ? (db
+              .select({ n: sql<number>`count(*)` })
+              .from(schema.sites)
+              .get()?.n ?? 0)
           : sites.length,
         snippets: totalSnippets,
         plans: totalPlans,

@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-const ts = () => integer("created_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`);
+const ts = () =>
+  integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`);
 
 export const shortlinks = sqliteTable("shortlinks", {
   id: text("id").primaryKey(),
@@ -93,7 +96,9 @@ export const plans = sqliteTable(
     dynamic: integer("dynamic", { mode: "boolean" }).notNull().default(false),
     size: integer("size").notNull(),
     storagePath: text("storage_path").notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
     createdAt: ts(),
   },
   (t) => ({ createdIdx: index("plans_created_idx").on(t.createdAt) }),
@@ -110,7 +115,9 @@ export const planDocs = sqliteTable(
     collection: text("collection").notNull(),
     data: text("data").notNull(),
     size: integer("size").notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
   },
   (t) => ({
     pk: primaryKey({ columns: [t.planId, t.path] }),
