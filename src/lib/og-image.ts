@@ -56,6 +56,7 @@ async function backdrop(name: "lake" | "night") {
 }
 
 function optionRow(o: PollOption, max: number, value: string): Node {
+  // Satori paints the absolute bar over static text. Position both text layers above it.
   const leads = o.count === max && o.count > 0;
   const ink = leads ? "white" : INK;
   return el(
@@ -85,6 +86,7 @@ function optionRow(o: PollOption, max: number, value: string): Node {
           display: "block",
           flexGrow: 1,
           minWidth: 0,
+          position: "relative",
           padding: "0 22px",
           fontSize: 28,
           color: ink,
@@ -99,6 +101,7 @@ function optionRow(o: PollOption, max: number, value: string): Node {
         {
           display: "flex",
           flexShrink: 0,
+          position: "relative",
           padding: "0 22px",
           fontSize: 28,
           fontWeight: 600,
