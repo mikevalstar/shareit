@@ -53,7 +53,7 @@ export const Links: FC<{
           id="create-link-form"
           method="post"
           action="/admin/links"
-          class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.35fr_1.1fr_1fr_auto] [&>div]:min-w-0"
+          class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr] [&>div]:min-w-0"
         >
           <div>
             <Label for="target">Target URL</Label>
@@ -82,12 +82,58 @@ export const Links: FC<{
             <Label for="title">
               Title <span class="font-normal text-(--color-text-soft)">(optional)</span>
             </Label>
-            <Input id="title" type="text" name="title" placeholder="Defaults to the page title" />
+            <Input
+              id="title"
+              type="text"
+              name="title"
+              maxlength={200}
+              placeholder="Defaults to the page title"
+            />
           </div>
           <input type="hidden" id="pageTitle" name="pageTitle" value="" />
-          <input type="hidden" id="description" name="description" value="" />
+          <div class="sm:col-span-2">
+            <Label for="description">
+              Description <span class="font-normal text-(--color-text-soft)">(optional)</span>
+            </Label>
+            <Input
+              id="description"
+              name="description"
+              maxlength={1000}
+              placeholder="What is this link about?"
+            />
+          </div>
           <input type="hidden" id="image" name="image" value="" />
-          <Button type="submit">Create link</Button>
+          <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-1">
+            <Button id="suggest-link" variant="ghost">
+              Suggest with AI
+            </Button>
+            <Button type="submit">Create link</Button>
+          </div>
+          <p
+            id="suggest-status"
+            role="status"
+            class="col-span-full text-sm text-(--color-text-soft) empty:hidden"
+          ></p>
+          <div
+            id="link-draft"
+            hidden
+            class="col-span-full space-y-3 rounded-xl border border-(--color-border) bg-(--color-bg-sunken) p-3"
+          >
+            <div class="flex items-center justify-between">
+              <strong class="text-sm">AI suggestions</strong>
+              <Button id="dismiss-draft" size="sm" variant="ghost">
+                Dismiss
+              </Button>
+            </div>
+            {["title", "description"].map((field) => (
+              <div class="flex flex-wrap items-center gap-2">
+                <p id={`draft-${field}`} class="min-w-0 flex-1 basis-56 text-sm break-words"></p>
+                <Button id={`use-${field}`} size="sm" variant="ghost">
+                  Use {field}
+                </Button>
+              </div>
+            ))}
+          </div>
         </form>
         <div
           id="link-preview"
@@ -126,7 +172,7 @@ export const Links: FC<{
           const url = fullUrl("shortlink", r.slug);
           const expired = !!(r.expiresAt && r.expiresAt <= now);
           const sub =
-            r.image && (r.description || (r.title && r.pageTitle)) ? (
+            r.description || (r.title && r.pageTitle) ? (
               <>
                 {r.title && r.pageTitle && (
                   <span class="font-medium text-(--color-text)">{r.pageTitle}</span>
@@ -215,41 +261,108 @@ const LinkPreviewScript: FC = () => (
           const pDesc = document.getElementById('link-preview-desc');
           const pHost = document.getElementById('link-preview-host');
           function hostOf(u) { try { return new URL(u).host; } catch { return ''; } }
-          let lastFetched = '';
-          let inflight = null;
-          async function fetchPreview() {
-            const url = target.value.trim();
-            if (!url || url === lastFetched) return;
-            try { new URL(url); } catch { return; }
-            lastFetched = url;
-            if (inflight) inflight.abort();
-            inflight = new AbortController();
-            target.classList.add('animate-pulse');
-            try {
-              const res = await fetch('/admin/api/link-preview?url=' + encodeURIComponent(url), { signal: inflight.signal });
-              if (!res.ok) return;
-              const data = await res.json();
-              if (data.title) {
-                pageTitleEl.value = data.title;
-                titleEl.placeholder = data.title;
-              }
-              if (data.description) descEl.value = data.description;
-              if (data.image) imgEl.value = data.image;
-              pTitle.textContent = data.title || '';
-              pDesc.textContent = data.description || '';
-              pHost.textContent = hostOf(url);
-              if (data.image) {
-                pImg.src = data.image;
-                pImg.hidden = false;
-              } else {
-                pImg.removeAttribute('src');
-                pImg.hidden = true;
-              }
-              preview.hidden = !(data.title || data.description || data.image);
-            } catch (e) {} finally {
-              target.classList.remove('animate-pulse');
-            }
+          const suggest = form.querySelector('#suggest-link');
+          const status = form.querySelector('#suggest-status');
+          const draft = form.querySelector('#link-draft');
+          const placeholder = titleEl.placeholder;
+          let previewRequest;
+          let generation;
+          let autoDescription = '';
+          let autoTitle = '';
+
+          function dismiss() {
+            draft.hidden = true;
+            status.textContent = '';
           }
+          form.querySelector('#dismiss-draft').onclick = dismiss;
+          target.addEventListener('input', () => {
+            previewRequest?.abort();
+            generation?.abort();
+            previewRequest = generation = null;
+            target.classList.remove('animate-pulse');
+            suggest.disabled = false;
+            dismiss();
+            if (titleEl.value === autoTitle) titleEl.value = '';
+            if (descEl.value === autoDescription) descEl.value = '';
+            autoTitle = autoDescription = '';
+            pageTitleEl.value = imgEl.value = '';
+            titleEl.placeholder = placeholder;
+            preview.hidden = true;
+          });
+
+          function fetchPreview() {
+            const url = target.value.trim();
+            if (!/^https?:[/][/]/i.test(url) || !target.validity.valid) return;
+            if (previewRequest) return previewRequest.ready;
+            const request = new AbortController();
+            previewRequest = request;
+            target.classList.add('animate-pulse');
+            request.ready = (async () => {
+              try {
+                const res = await fetch('/admin/api/link-preview?url=' + encodeURIComponent(url), { signal: request.signal });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (request.signal.aborted || target.value.trim() !== url) return;
+                pageTitleEl.value = (data.title || '').slice(0, 500);
+                titleEl.placeholder = pageTitleEl.value || placeholder;
+                if (!descEl.value) descEl.value = autoDescription = (data.description || '').slice(0, 1000);
+                imgEl.value = data.image || '';
+                pTitle.textContent = data.title || '';
+                pDesc.textContent = data.description || '';
+                pHost.textContent = [data.channel, hostOf(url)].filter(Boolean).join(' · ');
+                pImg.hidden = !data.image;
+                if (data.image) pImg.src = data.image;
+                else pImg.removeAttribute('src');
+                preview.hidden = !(data.title || data.description || data.image);
+              } catch {} finally {
+                if (!request.signal.aborted) target.classList.remove('animate-pulse');
+              }
+            })();
+            return request.ready;
+          }
+
+          suggest.onclick = async () => {
+            if (!target.reportValidity()) return;
+            const url = target.value.trim();
+            dismiss();
+            if (!/^https?:[/][/]/i.test(url)) {
+              status.textContent = 'Enter an HTTP or HTTPS link.';
+              return;
+            }
+            const request = new AbortController();
+            generation = request;
+            suggest.disabled = true;
+            status.textContent = 'Preparing suggestions… You can still create the link.';
+            try {
+              await fetchPreview();
+              if (request.signal.aborted) return;
+              const res = await fetch('/admin/api/link-suggestions', {
+                method: 'POST', signal: request.signal,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({target:url, title:titleEl.value, pageTitle:pageTitleEl.value, description:descEl.value})
+              });
+              if (!res.ok) throw new Error();
+              const data = await res.json();
+              if (request.signal.aborted || target.value.trim() !== url) return;
+              status.textContent = '';
+              for (const field of ['title', 'description']) {
+                form.querySelector('#draft-' + field).textContent = data[field];
+                const button = form.querySelector('#use-' + field);
+                button.disabled = false;
+                button.onclick = () => {
+                  if (field === 'title') titleEl.value = autoTitle = data.title;
+                  else descEl.value = autoDescription = data.description;
+                  button.disabled = true;
+                  if (draft.querySelectorAll('button:disabled').length === 2) dismiss();
+                };
+              }
+              draft.hidden = false;
+            } catch {
+              if (!request.signal.aborted) status.textContent = 'Suggestions unavailable. Try again or enter the details yourself.';
+            } finally {
+              if (!request.signal.aborted) suggest.disabled = false;
+            }
+          };
           target.addEventListener('blur', fetchPreview);
           target.addEventListener('paste', () => setTimeout(fetchPreview, 50));
         })();

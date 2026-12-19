@@ -48,6 +48,23 @@ bun dev
 
 Visit `http://localhost:3213`, log in, and start sharing.
 
+### Optional AI suggestions for short links
+
+On the admin Links form, enter a destination and choose **Suggest with AI**.
+Apply either draft, edit it, and save as usual. Suggestions use the hostname,
+path, available page preview metadata and text in the form. For YouTube videos, Shareit uses the video ID to request public title, channel,
+duration and description from YouTube, falling back to oEmbed for basic details.
+No API key is needed. The preview caches up to 128 videos for five minutes.
+Suggestions use metadata only, without watching the video or reading captions.
+Other links and failed YouTube previews use URLMeta with the full URL when
+configured. Without metadata, a descriptive path or a short note helps.
+
+The server defaults to `OLLAMA_URL=http://127.0.0.1:11434` and
+`OLLAMA_LINK_MODEL=qwen3.5:2b`. Run `ollama pull qwen3.5:2b` on the Ollama
+host. For development with a remote host, forward the port over SSH
+(`ssh -N -L 127.0.0.1:11434:127.0.0.1:11434 user@host`).
+Manual link creation works without Ollama.
+
 ## Routes
 
 | Path                     | Purpose                          |

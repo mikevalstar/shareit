@@ -320,6 +320,58 @@ describe("snippets API", () => {
   });
 });
 
+describe("admin link suggestions", () => {
+  const suggest = (target: string, key = process.env.ADMIN_API_KEY!) =>
+    app.fetch(
+      new Request("http://localhost/admin/api/link-suggestions", {
+        method: "POST",
+        headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ target, pageTitle: "Guide", description: "Getting started" }),
+      }),
+    );
+
+  test("requires admin access and an HTTP URL", async () => {
+    expect((await suggest("https://example.org", "invalid")).status).toBe(401);
+    expect((await suggest("file:///etc/hosts")).status).toBe(400);
+  });
+
+  test("suggests editable fields, omits URL secrets and rejects malformed output", async () => {
+    const original = process.env.OLLAMA_URL;
+    const draft = { title: "Getting started", description: "A quick introduction." };
+    let prompt = "";
+    let response = JSON.stringify(draft);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        prompt = ((await req.json()) as { prompt: string }).prompt;
+        return Response.json({ response });
+      },
+    });
+    try {
+      process.env.OLLAMA_URL = server.url.origin;
+      const res = await suggest("https://me:secret@example.org/guide?key=private#hidden");
+      expect(await json(res)).toEqual(draft);
+      expect(JSON.parse(prompt)).toEqual({
+        target: "example.org/guide",
+        pageTitle: "Guide",
+        description: "Getting started",
+      });
+      for (response of [
+        "bad JSON",
+        '{"title":"missing description"}',
+        JSON.stringify({ ...draft, title: "x".repeat(201) }),
+      ]) {
+        expect((await suggest("https://example.org")).status).toBe(502);
+      }
+    } finally {
+      server.stop(true);
+      if (original === undefined) delete process.env.OLLAMA_URL;
+      else process.env.OLLAMA_URL = original;
+    }
+  });
+});
+
 describe("links API", () => {
   test("creates a link that redirects", async () => {
     const res = await call("POST", "/api/links", {

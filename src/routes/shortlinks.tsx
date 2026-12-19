@@ -7,9 +7,11 @@ import { apiExpiresAt, apiSlug, freeSlug, httpUrl, isExpired } from "@/lib/api-f
 import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
+import { linkContext, suggestLink } from "@/lib/link-suggestions";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
+import { youtubeId, youtubeVideo } from "@/lib/youtube";
 import { type LinkRow, Links } from "@/views/pages";
 
 type Shortlink = typeof schema.shortlinks.$inferSelect;
@@ -45,13 +47,34 @@ const createSchema = z.object({
   image: z.string().url().max(2000).optional().or(z.literal("")),
 });
 
+shortlinksAdmin.post("/api/link-suggestions", async (c) => {
+  if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/json") {
+    return c.json({ error: "Expected JSON" }, 415);
+  }
+  const body = await readJson(c, linkContext);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  try {
+    return c.json(await suggestLink(body.data, c.req.raw.signal));
+  } catch {
+    return c.json(
+      { error: "Couldn’t generate suggestions. Try again or enter the details yourself." },
+      502,
+    );
+  }
+});
+
 shortlinksAdmin.get("/api/link-preview", async (c) => {
   const url = c.req.query("url");
   if (!url) return c.json({ error: "missing url" }, 400);
-  try {
-    new URL(url);
-  } catch {
+  const target = httpUrl.safeParse(url);
+  if (!target.success) {
     return c.json({ error: "invalid url" }, 400);
+  }
+  const destination = new URL(target.data);
+  const id = youtubeId(destination);
+  if (id) {
+    const video = await youtubeVideo(destination, c.req.raw.signal);
+    if (video) return c.json({ ...video, image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
   }
   const cred = process.env.URLMETA_BEARER;
   if (!cred) return c.json({ error: "URLMETA_BEARER not configured" }, 500);
@@ -107,6 +130,7 @@ shortlinksAdmin.get("/links", (c) => {
         like(schema.shortlinks.target, likePattern(pq.q)),
         like(schema.shortlinks.title, likePattern(pq.q)),
         like(schema.shortlinks.pageTitle, likePattern(pq.q)),
+        like(schema.shortlinks.description, likePattern(pq.q)),
       )
     : undefined;
 
