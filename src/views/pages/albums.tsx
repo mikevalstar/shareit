@@ -10,7 +10,7 @@ import {
   RotateIcon,
 } from "@/components/icons";
 import { Kbd } from "@/components/kbd";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
@@ -34,7 +34,6 @@ export type AlbumRow = {
   title: string;
   photos: number;
   bytes: number;
-  cover: string | null;
   expiresAt: Date | null;
   createdAt: Date;
   views: number;
@@ -68,7 +67,7 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
         return (
           <ShareRow
             status={expired ? "Expired" : undefined}
-            badge={r.cover ? null : <KindBadge kind="album" />}
+            badge={<ShareThumbnail kind="album" id={r.id} href={`/admin/albums/${r.id}`} />}
             body={
               <RowBody
                 href={`/admin/albums/${r.id}`}
@@ -76,7 +75,6 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
                 label={r.title}
                 prefix="/a/"
                 slug={r.slug}
-                thumb={r.cover}
               />
             }
             meta={

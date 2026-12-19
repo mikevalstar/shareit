@@ -2,12 +2,30 @@ import { and, desc, gte, like, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { db, schema } from "@/db";
 import { eventDayTotals, eventKey, eventStatsForResources } from "@/lib/analytics";
+import { previewImage } from "@/lib/link-thumbnail";
 import { requireAuth } from "@/lib/auth";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { shareThumbnail } from "@/lib/share-thumbnail";
 import { Dashboard } from "@/views/pages";
 
 export const admin = new Hono();
 admin.use("*", requireAuth);
+
+admin.get("/thumbnails/:kind/:id", async (c) => {
+  const { kind, id } = c.req.param();
+  c.header("Cache-Control", "private, no-store");
+  c.header("Cross-Origin-Resource-Policy", "same-origin");
+  try {
+    const image = await shareThumbnail(kind, id, c.req.raw.signal);
+    if (!image) return c.notFound();
+    return c.body(new Uint8Array(image), 200, {
+      "Content-Type": "image/webp",
+      "X-Content-Type-Options": "nosniff",
+    });
+  } catch {
+    return c.notFound();
+  }
+});
 
 admin.get("/", (c) => {
   const pq = readPageQuery(c);
@@ -144,7 +162,8 @@ admin.get("/", (c) => {
       _kind: "shortlink" as const,
       _id: l.id,
       slug: l.slug,
-      label: l.title ?? l.target,
+      label: l.title ?? l.pageTitle ?? l.target,
+      link: l,
       createdAt: l.createdAt,
     })),
     ...sites.map((s) => ({
@@ -203,6 +222,8 @@ admin.get("/", (c) => {
     slug: it.slug,
     label: it.label,
     kind: it._kind,
+    id: it._id,
+    image: it._kind === "shortlink" ? previewImage(it.link) : undefined,
     createdAt: it.createdAt,
     views: stats.get(eventKey(it._kind, it._id))?.views ?? 0,
     spark: stats.get(eventKey(it._kind, it._id))?.spark ?? [],

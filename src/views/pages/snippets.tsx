@@ -3,7 +3,7 @@ import { ClipboardScript } from "@/components/clipboard-script";
 import { IconButton } from "@/components/icon-button";
 import { ArrowUpRightIcon, CopyIcon, PlusIcon, RotateIcon, TrashIcon } from "@/components/icons";
 import { Kbd } from "@/components/kbd";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
@@ -58,7 +58,7 @@ export const Snippets: FC<{
         return (
           <ShareRow
             status={expired ? "Expired" : undefined}
-            badge={<KindBadge kind="snippet" />}
+            badge={<ShareThumbnail kind="snippet" id={r.id} href={`/s/${r.slug}`} />}
             body={
               <RowBody
                 href={`/s/${r.slug}`}

@@ -6,7 +6,7 @@ import { IconButton } from "@/components/icon-button";
 import { ArrowUpRightIcon, CopyIcon, RotateIcon, TrashIcon } from "@/components/icons";
 import { Input } from "@/components/input";
 import { InputGroup } from "@/components/input-group";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { Label } from "@/components/label";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
@@ -118,7 +118,7 @@ export const Files: FC<{
           return (
             <ShareRow
               status={expired ? "Expired" : undefined}
-              badge={<KindBadge kind={kind} />}
+              badge={<ShareThumbnail kind={kind} id={r.id} href={publicUrl(kind, r.slug)} />}
               body={
                 <RowBody
                   href={publicUrl(kind, r.slug)}

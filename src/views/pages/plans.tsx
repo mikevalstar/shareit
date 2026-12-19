@@ -14,7 +14,7 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { Input } from "@/components/input";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { Label } from "@/components/label";
 import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
@@ -131,7 +131,7 @@ export const Plans: FC<{
         const url = fullUrl("plan", row.slug);
         return (
           <ShareRow
-            badge={<KindBadge kind="plan" />}
+            badge={<ShareThumbnail kind="plan" id={row.id} href={`/p/${row.slug}.html`} />}
             body={
               <RowBody
                 href={`/p/${row.slug}.html`}

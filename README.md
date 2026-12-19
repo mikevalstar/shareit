@@ -90,6 +90,16 @@ or login may have incomplete previews. The queue is in memory and processes one
 page at a time. Retry interrupted captures manually. Admin-only WebP files live
 under `UPLOAD_DIR/link-thumbnails`.
 
+### Admin thumbnails
+
+The Dashboard and admin lists load private previews on demand. Sites and plans use
+sandboxed Google Chrome with JavaScript and network access disabled. Pages that
+depend on scripts or external assets may appear incomplete. Password-protected
+plans show a lock. Previewing an Inbox item leaves it unread.
+
+For first-page PDF previews, install `pdftoppm` (Poppler) and `prlimit` (util-linux).
+Without these tools, PDFs get a file type and size card like other unsupported files.
+
 ## Routes
 
 | Path                     | Purpose                          |

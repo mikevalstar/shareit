@@ -1,7 +1,7 @@
 import type { FC } from "hono/jsx";
 import { IconButton } from "@/components/icon-button";
 import { ArrowUpRightIcon, DownloadIcon, TrashIcon } from "@/components/icons";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
@@ -55,7 +55,7 @@ export const Inbox: FC<{
 
       {rows.map((r) => (
         <ShareRow
-          badge={<KindBadge kind="inbox" />}
+          badge={<ShareThumbnail kind="inbox" id={r.id} href={`/admin/inbox/${r.id}/download`} />}
           body={
             <RowBody
               href={`/admin/inbox/${r.id}/download`}

@@ -97,23 +97,9 @@ export const RowBody: FC<{
   prefix: string;
   slug: string;
   slugSuffix?: string;
-  thumb?: string | null;
   sub?: any;
-}> = ({ href, title, label, prefix, slug, slugSuffix, thumb, sub }) => (
-  <a
-    class={`group min-w-0 text-inherit ${thumb ? "col-span-2 flex items-center gap-3" : "block"}`}
-    href={href}
-    title={title}
-  >
-    {thumb && (
-      <img
-        src={thumb}
-        alt=""
-        loading="lazy"
-        referrerpolicy="no-referrer"
-        class="size-12 sm:size-14 shrink-0 rounded-lg bg-(--color-bg-sunken) object-cover"
-      />
-    )}
+}> = ({ href, title, label, prefix, slug, slugSuffix, sub }) => (
+  <a class="group block min-w-0 text-inherit" href={href} title={title}>
     <span class="block min-w-0 flex-1">
       <span class="block truncate text-base font-semibold leading-snug tracking-[-.015em] text-(--color-text) group-hover:text-(--color-primary)">
         {label}

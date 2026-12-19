@@ -11,7 +11,7 @@ import {
   RotateIcon,
 } from "@/components/icons";
 import { Kbd } from "@/components/kbd";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
@@ -67,7 +67,7 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
         return (
           <ShareRow
             status={closed ? "Closed" : undefined}
-            badge={<KindBadge kind="poll" />}
+            badge={<ShareThumbnail kind="poll" id={r.id} href={`/poll/${r.slug}`} />}
             body={
               <RowBody
                 href={`/poll/${r.slug}`}

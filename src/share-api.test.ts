@@ -1152,3 +1152,53 @@ describe("saved link details", () => {
     }
   });
 });
+
+describe("admin thumbnails", () => {
+  const preview = (path: string) =>
+    app.fetch(
+      new Request("http://localhost/admin/thumbnails/" + path, {
+        headers: { "X-API-Key": process.env.ADMIN_API_KEY! },
+      }),
+    );
+
+  test("previews require admin access and leave inbox items unread", async () => {
+    const { schema } = await import("@/db");
+    const { eq } = await import("drizzle-orm");
+    const id = "thumbnail-inbox";
+    const storagePath = join(dir, "notes.csv");
+    await Bun.write(storagePath, "a,b");
+    db.insert(schema.inbox)
+      .values({ id, filename: "notes.csv", size: 3, mime: "text/csv", storagePath })
+      .run();
+    expect((await call("GET", "/admin/thumbnails/inbox/" + id)).status).toBe(302);
+    const res = await preview("inbox/" + id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    const sharp = (await import("sharp")).default;
+    expect(await sharp(await res.arrayBuffer()).metadata()).toMatchObject({
+      width: 384,
+      height: 216,
+      format: "webp",
+    });
+    expect(db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get()?.readAt).toBeNull();
+  });
+
+  test("protected plans render a lock without opening the plan file", async () => {
+    const { schema } = await import("@/db");
+    const id = "thumbnail-plan";
+    db.insert(schema.plans)
+      .values({
+        id,
+        slug: id,
+        title: "Private",
+        size: 12,
+        passwordHash: "protected",
+        storagePath: join(dir, "missing.html"),
+      })
+      .run();
+    const res = await preview("plan/" + id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/webp");
+    expect((await preview("plan/does-not-exist")).status).toBe(404);
+  });
+});

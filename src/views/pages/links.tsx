@@ -13,7 +13,7 @@ import {
 } from "@/components/icons";
 import { Input } from "@/components/input";
 import { InputGroup } from "@/components/input-group";
-import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
 import { Label } from "@/components/label";
 import { PageHero } from "@/components/page-hero";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
@@ -160,21 +160,7 @@ export const Links: FC<{
             <ShareRow
               status={expired ? "Expired" : undefined}
               badge={
-                <a href={`/${r.slug}`} aria-label={`Open /${r.slug}`}>
-                  <img
-                    id={`thumb-${r.id}`}
-                    src={r.image ?? undefined}
-                    hidden={!r.image}
-                    alt=""
-                    loading="lazy"
-                    referrerpolicy="no-referrer"
-                    class="peer aspect-video w-24 rounded-lg bg-(--color-bg-sunken) object-cover sm:w-36"
-                    onerror="this.hidden=true"
-                  />
-                  <span class="hidden peer-[[hidden]]:block">
-                    <KindBadge kind="shortlink" />
-                  </span>
-                </a>
+                <ShareThumbnail kind="shortlink" id={r.id} href={`/${r.slug}`} image={r.image} />
               }
               body={
                 <div class="min-w-0" id={`body-${r.id}`}>

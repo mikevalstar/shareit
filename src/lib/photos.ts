@@ -203,7 +203,7 @@ export function slugTaken(slug: string, exceptId?: string) {
 }
 
 /* Manual positions first, then capture time, then filename for photos with no EXIF date. */
-export function loadPhotos(albumId: string) {
+export function loadPhotos(albumId: string, limit = -1) {
   const p = schema.photos;
   return db
     .select()
@@ -216,12 +216,13 @@ export function loadPhotos(albumId: string) {
       asc(p.takenAt),
       asc(p.filename),
     )
+    .limit(limit)
     .all();
 }
 
-/* Count, bytes, and the cover (first photo in display order) for each album in a list. */
+/* Count and bytes for each album in a list. */
 export function albumSummaries(albumIds: string[]) {
-  const out = new Map<string, { count: number; bytes: number; coverId: string | null }>();
+  const out = new Map<string, { count: number; bytes: number }>();
   if (albumIds.length === 0) return out;
   const p = schema.photos;
   const totals = db
@@ -230,12 +231,11 @@ export function albumSummaries(albumIds: string[]) {
     .where(inArray(p.albumId, albumIds))
     .groupBy(p.albumId)
     .all();
-  for (const id of albumIds) out.set(id, { count: 0, bytes: 0, coverId: null });
+  for (const id of albumIds) out.set(id, { count: 0, bytes: 0 });
   for (const t of totals) {
     out.set(t.albumId, {
       count: t.n,
       bytes: t.bytes,
-      coverId: loadPhotos(t.albumId)[0]?.id ?? null,
     });
   }
   return out;

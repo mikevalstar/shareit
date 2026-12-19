@@ -12,6 +12,8 @@ import {
   XIcon,
 } from "@/components/icons";
 import { KindBadge } from "@/components/kind-badge";
+import { ShareThumbnail } from "@/components/share-thumbnail";
+import type { EventKind } from "@/lib/analytics";
 import { type PageMetaView, Pagination, PanelSearch } from "@/components/pagination";
 import {
   EmptyState,
@@ -31,7 +33,9 @@ import { Layout } from "@/views/layout";
 type AdminListItem = {
   slug: string;
   label: string;
-  kind: string;
+  kind: Exclude<EventKind, "photo">;
+  id: string;
+  image?: string | null;
   createdAt: Date;
   views: number;
   spark: number[];
@@ -182,7 +186,14 @@ export const Dashboard: FC<{
           const url = fullUrl(it.kind, it.slug);
           return (
             <ShareRow
-              badge={<KindBadge kind={it.kind} />}
+              badge={
+                <ShareThumbnail
+                  kind={it.kind}
+                  id={it.id}
+                  href={publicUrl(it.kind, it.slug)}
+                  image={it.image}
+                />
+              }
               body={
                 <RowBody
                   href={publicUrl(it.kind, it.slug)}

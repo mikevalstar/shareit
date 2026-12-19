@@ -127,7 +127,6 @@ albumsAdmin.get("/albums", (c) => {
       title: a.title,
       photos: s?.count ?? 0,
       bytes: s?.bytes ?? 0,
-      cover: s?.coverId ? photoUrls(a.slug, s.coverId).thumb : null,
       expiresAt: a.expiresAt,
       createdAt: a.createdAt,
       views: stats.get(a.id)?.views ?? 0,
