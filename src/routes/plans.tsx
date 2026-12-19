@@ -96,7 +96,12 @@ async function readPlanBody(c: Context, creating = false) {
   let bytes: Uint8Array;
   if (json) {
     const payload = await c.req.json().catch(() => null);
-    if (typeof payload?.html !== "string")
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      !("html" in payload) ||
+      typeof payload.html !== "string"
+    )
       return { error: "Expected an HTML string", status: 400 as const };
     const { html, ...rest } = payload;
     options = planOptions(rest);

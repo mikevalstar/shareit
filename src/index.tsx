@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { serveStatic } from "hono/bun";
+import { serveStatic } from "@hono/bun";
 import { createSession, destroySession, isAuthed, verifyPassword } from "./lib/auth";
 import { siteUrl } from "./lib/config";
 import { requireShareKey } from "./lib/share-key";
