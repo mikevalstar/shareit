@@ -1,0 +1,157 @@
+import type { FC } from "hono/jsx";
+import { Button } from "@/components/button";
+import { ClipboardScript } from "@/components/clipboard-script";
+import { IconButton } from "@/components/icon-button";
+import { CopyIcon, EyeIcon, EyeOffIcon, RotateIcon } from "@/components/icons";
+import { Input } from "@/components/input";
+import { PageHero } from "@/components/page-hero";
+import { CreateBar } from "@/components/share-list";
+import type { ollamaStatus } from "@/lib/ollama";
+import { staticUrl } from "@/lib/static-url";
+import { Layout } from "@/views/layout";
+
+const STATUS_SCRIPT = await staticUrl("ollama-status.js");
+
+export const Settings: FC<{ shareKey: string }> = ({ shareKey }) => (
+  <Layout title="Settings" authed active="settings">
+    <PageHero title="Settings" />
+    <CreateBar>
+      <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div class="min-w-0">
+          <div class="mb-1.5 text-sm font-semibold text-(--color-text)">Share key</div>
+          <div class="flex items-center gap-2">
+            <Input
+              id="share-key"
+              type="password"
+              value={shareKey}
+              readonly
+              autocomplete="off"
+              spellcheck="false"
+              class="min-w-0 font-mono"
+              aria-label="Share key"
+            />
+            {/* Hidden by default so the page can be screenshotted without leaking the key. */}
+            <IconButton
+              type="button"
+              class="group h-10 w-10 shrink-0"
+              aria-pressed="false"
+              title="Show or hide share key"
+              aria-label="Show share key"
+              onclick="const i=document.getElementById('share-key');const show=i.type==='password';i.type=show?'text':'password';this.setAttribute('aria-pressed',String(show))"
+            >
+              <span class="flex group-aria-pressed:hidden">
+                <EyeIcon />
+              </span>
+              <span class="hidden group-aria-pressed:flex">
+                <EyeOffIcon />
+              </span>
+            </IconButton>
+            <IconButton
+              type="button"
+              class="copy-btn h-10 w-10 shrink-0"
+              data-clipboard-text={shareKey}
+              title="Copy share key"
+              aria-label="Copy share key"
+            >
+              <CopyIcon />
+            </IconButton>
+          </div>
+          <p class="mt-2 text-[13px] text-(--color-text-soft)">
+            Set <code class="font-mono text-code-inline-text">SHAREIT_KEY</code> in your agent’s
+            environment. Send it in the{" "}
+            <code class="font-mono text-code-inline-text">X-Share-Key</code> header for all sharing
+            APIs.{" "}
+            <a class="text-primary underline underline-offset-2" href="/llms.txt">
+              API guide
+            </a>
+          </p>
+        </div>
+        <form
+          method="post"
+          action="/admin/settings/key/regenerate"
+          onsubmit="return confirm('Regenerate the share key? All API clients using the current key will stop working.')"
+        >
+          <Button type="submit" variant="ghost">
+            <RotateIcon /> Regenerate
+          </Button>
+        </form>
+      </div>
+    </CreateBar>
+    <CreateBar>
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold">Ollama</h2>
+        <Button id="ollama-refresh" size="sm" variant="ghost">
+          <RotateIcon /> Refresh
+        </Button>
+      </div>
+      <div id="ollama-status" class="mt-3 text-sm" aria-live="polite">
+        Checking Ollama…
+      </div>
+      <script src={STATUS_SCRIPT} defer />
+    </CreateBar>
+    <ClipboardScript />
+  </Layout>
+);
+
+export const OllamaDetails: FC<{ status: Awaited<ReturnType<typeof ollamaStatus>> }> = ({
+  status,
+}) => {
+  const { origin, version, installed, loaded, textModel, imageModel } = status;
+  const online = !!(version || installed || loaded);
+  const normalize = (name: string) => name.replace(/:latest$/, "");
+  const available = installed && new Set(installed.map(normalize));
+  const running = new Set(loaded?.map(normalize));
+  const models = new Set([
+    normalize(textModel),
+    normalize(imageModel),
+    ...(available ?? []),
+    ...running,
+  ]);
+  function modelState(name: string) {
+    if (running.has(name)) return "Loaded";
+    if (!available) return "Unknown";
+    return available.has(name) ? "Installed" : "Missing";
+  }
+  return (
+    <>
+      <div class="flex flex-wrap items-center gap-2 pb-3">
+        <span class={online ? "font-semibold text-accent-teal" : "font-semibold text-accent-rose"}>
+          {online ? "Connected" : "Unavailable"}
+        </span>
+        <span class="break-all text-text-muted">{origin}</span>
+        {version && <span class="text-text-muted">v{version}</span>}
+      </div>
+      {!online && (
+        <p class="mb-3 text-text-muted">Check that Ollama is running and OLLAMA_URL is correct.</p>
+      )}
+      <ul class="divide-y divide-border border-t border-border">
+        {[...models].map((name) => {
+          const roles = [
+            normalize(textModel) === name && "Links and snippets",
+            normalize(imageModel) === name && "Image descriptions",
+          ].filter(Boolean);
+          const state = modelState(name);
+          return (
+            <li class="flex items-center justify-between gap-3 py-3 last:pb-0">
+              <div class="min-w-0">
+                <code class="break-all">{name}</code>
+                {roles.length > 0 && <p class="mt-1 text-text-muted">{roles.join(" · ")}</p>}
+              </div>
+              <span
+                class={
+                  state === "Missing"
+                    ? "text-accent-rose"
+                    : state === "Loaded"
+                      ? "text-accent-teal"
+                      : "text-text-muted"
+                }
+              >
+                {state}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+};

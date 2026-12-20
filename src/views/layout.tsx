@@ -1,5 +1,5 @@
 import type { FC, PropsWithChildren } from "hono/jsx";
-import { LogOut } from "lucide-static";
+import { LogOut, Settings } from "lucide-static";
 import { Brand } from "@/components/brand-mark";
 import {
   CodeIcon,
@@ -18,6 +18,7 @@ import {
 import { staticUrl } from "@/lib/static-url";
 
 export type NavKey =
+  | "settings"
   | "home"
   | "links"
   | "files"
@@ -44,6 +45,19 @@ const NAV_ITEMS: NavItem[] = [
   { key: "inbox", label: "Inbox", href: "/admin/inbox", icon: InboxIcon },
 ];
 
+const SettingsLink: FC<{ active?: NavKey; mobile?: boolean }> = ({ active, mobile }) => (
+  <a
+    href="/admin/settings"
+    title="Settings"
+    aria-label="Settings"
+    aria-current={active === "settings" ? "page" : undefined}
+    class={`flex items-center gap-3 text-sm font-medium hover:bg-muted-bg hover:text-text aria-[current]:bg-primary-light aria-[current]:text-primary ${mobile ? "rounded-xl px-4 py-3" : "rounded-lg p-2 text-text-muted"}`}
+  >
+    <Icon svg={Settings} />
+    {mobile && "Settings"}
+  </a>
+);
+
 const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
   <header class="sticky top-0 z-50 border-b border-border bg-bg/95 backdrop-blur-md">
     <div class="mx-auto flex h-16 max-w-[1248px] items-center justify-between gap-4 px-4 sm:h-[76px] sm:px-8">
@@ -64,6 +78,7 @@ const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
         >
           <NavLinks active={active} mobile />
           <form method="post" action="/logout" class="mt-2 border-t border-border pt-2">
+            <SettingsLink active={active} mobile />
             <button
               class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium hover:bg-bg-sunken"
               type="submit"
@@ -76,7 +91,8 @@ const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
       <nav aria-label="Main" class="hidden items-center gap-1 xl:flex">
         <NavLinks active={active} />
       </nav>
-      <form method="post" action="/logout" class="hidden xl:flex">
+      <form method="post" action="/logout" class="hidden items-center gap-1 xl:flex">
+        <SettingsLink active={active} />
         <button
           class="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-text-muted hover:text-primary"
           type="submit"

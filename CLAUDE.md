@@ -153,7 +153,7 @@ views are tracked as kind `album`, photo page views and original downloads as ki
 ### Share API and llms.txt
 
 `/api/plans`, `/api/polls`, `/api/albums`, `/api/sites`, `/api/files`, `/api/snippets`, and `/api/links` are for scripts and AI agents, authenticated by the single `X-Share-Key`
-shown on `/admin/plans`. [`src/assets/llms.txt`](src/assets/llms.txt) is the agent-facing guide, served at
+shown on `/admin/settings`. [`src/assets/llms.txt`](src/assets/llms.txt) is the agent-facing guide, served at
 `/llms.txt` with `{{SITE_URL}}` replaced by `PUBLIC_URL`. When the API changes, update it alongside the
 README — it's the contract agents read.
 Fields shared by the file, snippet, and link APIs (slug, `expiresAt`, http(s) URLs) live in

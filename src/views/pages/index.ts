@@ -18,3 +18,4 @@ export { type PollOptionView, PollView } from "./poll-view";
 export { type PollRow, Polls } from "./polls";
 export { SnippetView } from "./snippet-view";
 export { type SnippetRow, Snippets } from "./snippets";
+export { Settings } from "./settings";

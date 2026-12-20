@@ -30,8 +30,8 @@ import {
   preparePassword,
   unlockPlan,
 } from "@/lib/plan-password";
-import { planStream, revokeAllStreams, revokeStreams } from "@/lib/plan-stream";
-import { getOrCreateShareKey, hasShareKey, regenerateShareKey } from "@/lib/share-key";
+import { planStream, revokeStreams } from "@/lib/plan-stream";
+import { hasShareKey } from "@/lib/share-key";
 import { planClient, track } from "@/lib/track";
 import { type PlanRow, Plans } from "@/views/pages";
 import { PlanData, PlanGate } from "@/views/pages/plans";
@@ -265,21 +265,7 @@ plansAdmin.get("/plans", (c) => {
     }),
   );
   const meta = buildPageMeta("/admin/plans", pq, total);
-  return c.html(
-    <Plans
-      rows={rows}
-      uploadKey={getOrCreateShareKey()}
-      maxBytes={MAX_BYTES}
-      now={now}
-      meta={meta}
-    />,
-  );
-});
-
-plansAdmin.post("/plans/key/regenerate", (c) => {
-  regenerateShareKey();
-  revokeAllStreams();
-  return c.redirect("/admin/plans");
+  return c.html(<Plans rows={rows} maxBytes={MAX_BYTES} now={now} meta={meta} />);
 });
 
 plansAdmin.post("/plans/:id/password", async (c) => {

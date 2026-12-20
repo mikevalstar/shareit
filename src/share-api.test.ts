@@ -66,7 +66,67 @@ function upload(name: string, content: string, type: string, fields: Record<stri
   return form;
 }
 
+const request = (path: string, init: RequestInit = {}) =>
+  app.fetch(new Request(`http://localhost${path}`, init));
+
+test("admin Ollama status reports configured models and tolerates outages", async () => {
+  const path = "/admin/settings/ollama";
+  expect((await request(path)).headers.get("location")).toBe("/login");
+  const headers = { "X-Api-Key": "temporary-admin-test-key" };
+  const original = { ...process.env };
+  let unavailable = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      if (unavailable) return new Response(null, { status: 503 });
+      switch (new URL(req.url).pathname) {
+        case "/api/version":
+          return Response.json({ version: "1.2.3" });
+        case "/api/tags":
+          return Response.json({ models: [{ name: "draft:latest" }, { name: "extra:2b" }] });
+        case "/api/ps":
+          return Response.json({ models: [{ name: "draft:latest" }] });
+        default:
+          return new Response(null, { status: 404 });
+      }
+    },
+  });
+  try {
+    process.env.OLLAMA_URL = server.url.origin + "/?token=private-value";
+    process.env.OLLAMA_LINK_MODEL = "draft";
+    process.env.OLLAMA_IMAGE_MODEL = "vision";
+    const html = await (await request(path, { headers })).text();
+    for (const label of ["Connected", "1.2.3", "Loaded", "Installed", "Missing", "vision"]) {
+      expect(html).toContain(label);
+    }
+    expect(html).not.toContain("private-value");
+    expect(html).not.toContain(key);
+    unavailable = true;
+    const offline = await (await request(path, { headers })).text();
+    expect(offline).toContain("Unavailable");
+    expect(offline).not.toContain("Missing");
+  } finally {
+    server.stop(true);
+    for (const name of ["OLLAMA_URL", "OLLAMA_LINK_MODEL", "OLLAMA_IMAGE_MODEL"]) {
+      if (original[name] === undefined) delete process.env[name];
+      else process.env[name] = original[name];
+    }
+  }
+});
+
 describe("share key", () => {
+  test("Settings requires authentication and keeps the key off Plans", async () => {
+    const headers = { "X-Api-Key": "temporary-admin-test-key" };
+    expect((await request("/admin/settings")).headers.get("location")).toBe("/login");
+    const settings = await request("/admin/settings", { headers });
+    expect(settings.headers.get("cache-control")).toContain("no-store");
+    expect(await settings.text()).toContain(key);
+    const plans = await (await request("/admin/plans", { headers })).text();
+    expect(plans).toContain('href="/admin/settings"');
+    expect(plans).not.toContain(key);
+  });
+
   const endpoints: [string, string][] = [
     ["POST", "/api/plans"],
     ["PATCH", "/api/plans/Ab3def4Gh5jk.html"],
@@ -673,8 +733,7 @@ describe("sites", () => {
 
 describe("plan passwords", () => {
   const html = "<title>Private itinerary</title>secret details";
-  const request = (path: string, init: RequestInit = {}) =>
-    app.fetch(new Request(`http://localhost${path}`, init));
+
   const unlock = (path: string, password: string) =>
     request(path, { method: "POST", body: new URLSearchParams({ password }) });
 

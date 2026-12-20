@@ -6,10 +6,30 @@ import { previewImage } from "@/lib/link-thumbnail";
 import { requireAuth } from "@/lib/auth";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { shareThumbnail } from "@/lib/share-thumbnail";
-import { Dashboard } from "@/views/pages";
+import { revokeAllStreams } from "@/lib/plan-stream";
+import { getOrCreateShareKey, regenerateShareKey } from "@/lib/share-key";
+import { ollamaStatus } from "@/lib/ollama";
+import { OllamaDetails } from "@/views/pages/settings";
+import { Dashboard, Settings } from "@/views/pages";
 
 export const admin = new Hono();
 admin.use("*", requireAuth);
+
+admin.get("/settings", (c) => {
+  c.header("Cache-Control", "private, no-store");
+  return c.html(<Settings shareKey={getOrCreateShareKey()} />);
+});
+
+admin.get("/settings/ollama", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  return c.html(<OllamaDetails status={await ollamaStatus()} />);
+});
+
+admin.post("/settings/key/regenerate", (c) => {
+  regenerateShareKey();
+  revokeAllStreams();
+  return c.redirect("/admin/settings");
+});
 
 admin.get("/thumbnails/:kind/:id", async (c) => {
   const { kind, id } = c.req.param();

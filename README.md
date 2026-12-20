@@ -121,7 +121,8 @@ Without these tools, PDFs get a file type and size card like other unsupported f
 | `/sites/:slug/*`          | Public static site and assets |
 | `/admin/files`           | Manage files + drag-drop upload  |
 | `/admin/inbox`           | Review, download, and delete inbox files |
-| `/admin/plans`           | Manage HTML plans, plan passwords and the share key |
+| `/admin/plans`           | Manage HTML plans and plan passwords |
+| `/admin/settings`        | Manage the share key and check Ollama status |
 | `/admin/new/snippet`     | Create snippet (multi-file)      |
 | `/admin/polls`           | Manage polls, open/close voting  |
 | `/admin/polls/:id/results` | Per-voter results + CSV export |
@@ -145,7 +146,7 @@ Without these tools, PDFs get a file type and size card like other unsupported f
 
 ## Share API
 
-Open `/admin/plans` to copy the randomly generated share key. Send it in the
+Open `/admin/settings` using the gear beside Sign out to copy the randomly generated share key. Send it in the
 `X-Share-Key` header; the same key covers plans, polls, albums, sites, files, snippets, and short
 links. `/llms.txt` documents the API for AI agents — export the key as `SHAREIT_KEY` where
 the agent runs and point it at that URL, and it can share on your behalf.

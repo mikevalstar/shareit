@@ -101,7 +101,7 @@ async function checkIsolation() {
   });
   const reader = stream.body!.getReader();
   assert(!(await reader.read()).done);
-  const rotate = await fetch(`${origin}/admin/plans/key/regenerate`, {
+  const rotate = await fetch(`${origin}/admin/settings/key/regenerate`, {
     method: "POST",
     headers: { "X-Api-Key": adminKey },
     redirect: "manual",

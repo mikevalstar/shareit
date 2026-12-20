@@ -22,7 +22,7 @@
 
 `SHAREIT_KEY` should be available in the agent's environment. Check with `test -n "${SHAREIT_KEY:-}"`.
 If missing or empty, stop and ask the user to set and export `SHAREIT_KEY` in that environment.
-The owner can find it at `{{SITE_URL}}/admin/plans`. Never ask them to paste it into chat.
+The owner can find it at `{{SITE_URL}}/admin/settings`. Never ask them to paste it into chat.
 
 Send the key only as the `X-Share-Key` header on requests to `{{SITE_URL}}/api/...`, or to a
 dynamic plan's data endpoint `{{SITE_URL}}/p/<slug>/api`.
