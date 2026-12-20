@@ -3,7 +3,7 @@ import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
 import { cls } from "@/components/cls";
 import { IconButton } from "@/components/icon-button";
-import { ArrowUpRightIcon, CopyIcon, RotateIcon, TrashIcon } from "@/components/icons";
+import { ArrowUpRightIcon, CopyIcon, PencilIcon, RotateIcon, TrashIcon } from "@/components/icons";
 import { Input } from "@/components/input";
 import { InputGroup } from "@/components/input-group";
 import { ShareThumbnail } from "@/components/share-thumbnail";
@@ -20,6 +20,7 @@ import {
   ShareListHead,
   ShareRow,
 } from "@/components/share-list";
+import { Textarea } from "@/components/textarea";
 import { Sparkline } from "@/components/sparkline";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { formatSize, publicUrl } from "@/lib/format";
@@ -30,6 +31,8 @@ export type FileRow = {
   slug: string;
   filename: string;
   fileCount?: number;
+  description?: string | null;
+  descriptionStatus?: "idle" | "pending" | "failed";
   size: number;
   expiresAt: Date | null;
   createdAt: Date;
@@ -57,7 +60,7 @@ export const Files: FC<{
         lede={
           site
             ? "Drop a ZIP with index.html to deploy a static site. Use relative paths for assets and links."
-            : "Drop a file anywhere on this page to upload it instantly."
+            : "Drop a file or paste an image to upload it instantly."
         }
       />
 
@@ -67,7 +70,7 @@ export const Files: FC<{
           method="post"
           action={base}
           enctype="multipart/form-data"
-          class={`grid items-end gap-3 [&>div]:min-w-0 ${site ? "md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]" : "md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"}`}
+          class={`grid items-end gap-3 [&>div]:min-w-0 ${site ? "md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]" : "md:grid-cols-2"}`}
         >
           <div>
             <Label for="file">{site ? "Site ZIP" : "File"}</Label>
@@ -93,6 +96,19 @@ export const Files: FC<{
               />
             </InputGroup>
           </div>
+          {!site && (
+            <div class="col-span-full border-t border-border pt-4">
+              <Label for="description">Description (optional)</Label>
+              <Textarea
+                id="description"
+                name="description"
+                rows={3}
+                class="block resize-y font-sans!"
+                maxlength={500}
+                placeholder="Leave blank for AI on images"
+              />
+            </div>
+          )}
           {site && (
             <div>
               <Label for="lifetime">Auto-delete</Label>
@@ -104,7 +120,9 @@ export const Files: FC<{
               </select>
             </div>
           )}
-          <Button type="submit">{site ? "Deploy" : "Upload"}</Button>
+          <Button type="submit" class={site ? undefined : "col-span-full ml-auto"}>
+            {site ? "Deploy" : "Upload"}
+          </Button>
         </form>
       </CreateBar>
       <ShareList>
@@ -126,7 +144,24 @@ export const Files: FC<{
                   label={r.filename}
                   prefix={prefix}
                   slugSuffix={site ? "/" : undefined}
-                  sub={site && r.expiresAt ? `Expires ${r.expiresAt.toISOString()}` : undefined}
+                  sub={
+                    r.descriptionStatus ? (
+                      <span aria-live="polite">
+                        <span id={`status-${r.id}`}>
+                          {r.descriptionStatus === "pending"
+                            ? "Generating description… "
+                            : r.descriptionStatus === "failed"
+                              ? "Couldn’t generate description. Try again. "
+                              : ""}
+                        </span>
+                        <span id={`caption-${r.id}`}>{r.description}</span>
+                      </span>
+                    ) : site && r.expiresAt ? (
+                      `Expires ${r.expiresAt.toISOString()}`
+                    ) : (
+                      r.description
+                    )
+                  }
                   slug={r.slug}
                 />
               }
@@ -140,6 +175,57 @@ export const Files: FC<{
               time={<RowTime date={r.createdAt} now={now} />}
               actions={
                 <>
+                  {r.descriptionStatus && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-describe={r.id}
+                      disabled={r.descriptionStatus === "pending"}
+                      title="Generate image description"
+                    >
+                      {r.description ? "Regenerate" : "Generate"}
+                    </Button>
+                  )}
+                  {!site && (
+                    <>
+                      <IconButton
+                        type="button"
+                        popovertarget={`edit-${r.id}`}
+                        title="Edit description"
+                        aria-label="Edit description"
+                      >
+                        <PencilIcon />
+                      </IconButton>
+                      <form
+                        id={`edit-${r.id}`}
+                        popover="auto"
+                        method="post"
+                        action={`/admin/files/${r.id}/description`}
+                        class="fixed inset-0 m-auto w-[min(28rem,calc(100%_-_2rem))] rounded-3xl border border-border bg-white p-6 text-text shadow-xl backdrop:bg-text/35"
+                      >
+                        <Label for={`description-${r.id}`}>File description</Label>
+                        <textarea
+                          class={cls.input}
+                          name="description"
+                          id={`description-${r.id}`}
+                          rows={5}
+                          maxlength={500}
+                        >
+                          {r.description}
+                        </textarea>
+                        <div class="mt-5 flex justify-end gap-2">
+                          <Button
+                            variant="ghost"
+                            popovertarget={`edit-${r.id}`}
+                            popovertargetaction="hide"
+                          >
+                            Cancel
+                          </Button>
+                          <Button type="submit">Save</Button>
+                        </div>
+                      </form>
+                    </>
+                  )}
                   <IconButton
                     type="button"
                     class="copy-btn"
@@ -261,15 +347,9 @@ export const Files: FC<{
               depth = Math.max(0, depth - 1);
               if (depth === 0) hide();
             });
-            window.addEventListener('drop', (e) => {
-              if (!hasFiles(e)) return;
-              e.preventDefault();
-              depth = 0;
-              hide();
-              const f = e.dataTransfer.files?.[0];
-              if (!f) return;
+            function upload(file) {
               const dt = new DataTransfer();
-              dt.items.add(f);
+              dt.items.add(file);
               const zip = replacement();
               if (zip) {
                 zip.files = dt.files;
@@ -277,6 +357,56 @@ export const Files: FC<{
               }
               input.files = dt.files;
               form.submit();
+            }
+            if (!${site}) {
+              document.querySelectorAll('[data-describe]').forEach(button => {
+                const id = button.dataset.describe;
+                const url = '/admin/files/' + id;
+                const status = document.getElementById('status-' + id);
+                const caption = document.getElementById('caption-' + id);
+                const editor = document.getElementById('description-' + id);
+                async function update(start) {
+                  button.disabled = true;
+                  status.textContent = 'Generating description… ';
+                  try {
+                    const response = await fetch(url + (start ? '/describe' : '/description'), {
+                      method: start ? 'POST' : 'GET', redirect: 'error'
+                    });
+                    if (!response.ok) throw new Error();
+                    const result = await response.json();
+                    if (result.status === 'pending') {
+                      setTimeout(() => update(false), 1500);
+                      return;
+                    }
+                    if (result.status === 'failed') throw new Error();
+                    if (editor.value === caption.textContent) editor.value = result.description || '';
+                    caption.textContent = result.description || '';
+                    button.textContent = result.description ? 'Regenerate' : 'Generate';
+                    status.textContent = '';
+                  } catch {
+                    status.textContent = 'Couldn’t generate description. Try again. ';
+                  }
+                  button.disabled = false;
+                }
+                button.addEventListener('click', () => update(true));
+                if (button.disabled) update(false);
+              });
+              window.addEventListener('paste', (e) => {
+                if (e.defaultPrevented || e.target.isContentEditable ||
+                    e.target.closest?.('input:not([type=file]), textarea, select')) return;
+                const image = Array.from(e.clipboardData?.files || []).find(file => file.type.startsWith('image/'));
+                if (!image) return;
+                e.preventDefault();
+                upload(image);
+              });
+            }
+            window.addEventListener('drop', (e) => {
+              if (!hasFiles(e)) return;
+              e.preventDefault();
+              depth = 0;
+              hide();
+              const f = e.dataTransfer.files?.[0];
+              if (f) upload(f);
             });
           `,
         }}

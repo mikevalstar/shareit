@@ -8,6 +8,12 @@ import { eventStatsForKind } from "@/lib/analytics";
 import { apiExpiresAt, apiSlug, freeSlug, isExpired } from "@/lib/api-fields";
 import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
+import {
+  cancelDescription,
+  canDescribe,
+  descriptionStatus,
+  enqueueDescription,
+} from "@/lib/file-description";
 import { newId, newSlug } from "@/lib/ids";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
@@ -45,6 +51,7 @@ async function storeFile(
   file: File,
   slug: string,
   expiresAt: Date | null,
+  description: string | null = null,
 ): Promise<FileShare | undefined> {
   const id = newId();
   const filename = cleanFilename(file.name);
@@ -58,10 +65,11 @@ async function storeFile(
     // Another request may have claimed this slug while the upload was being written.
     saved = db
       .insert(schema.files)
-      .values({ id, slug, filename, mime, size: file.size, storagePath, expiresAt })
+      .values({ id, slug, filename, description, mime, size: file.size, storagePath, expiresAt })
       .onConflictDoNothing({ target: schema.files.slug })
       .returning()
       .get();
+    if (saved && !saved.description && canDescribe(saved)) enqueueDescription(saved);
     return saved;
   } finally {
     if (!saved) await rm(storagePath, { force: true });
@@ -83,6 +91,7 @@ filesAdmin.get("/files", (c) => {
     ? or(
         like(schema.files.slug, likePattern(pq.q)),
         like(schema.files.filename, likePattern(pq.q)),
+        like(schema.files.description, likePattern(pq.q)),
         like(schema.files.mime, likePattern(pq.q)),
       )
     : undefined;
@@ -113,6 +122,8 @@ filesAdmin.get("/files", (c) => {
       id: f.id,
       slug: f.slug,
       filename: f.filename,
+      description: f.description,
+      descriptionStatus: canDescribe(f) ? descriptionStatus(f.id) : undefined,
       size: f.size,
       expiresAt: f.expiresAt,
       createdAt: f.createdAt,
@@ -132,8 +143,47 @@ filesAdmin.post("/files", async (c) => {
   const slugInput = slugSchema.safeParse(form.slug);
   if (!slugInput.success) return c.text("Invalid slug", 400);
   if (slugInput.data && fileSlugTaken(slugInput.data)) return c.text("Slug is already taken", 409);
-  const saved = await storeFile(file, slugInput.data || freeSlug(fileSlugTaken), null);
+  const description = form.description ?? "";
+  if (typeof description !== "string" || description.length > 500)
+    return c.text("Invalid description", 400);
+  const saved = await storeFile(
+    file,
+    slugInput.data || freeSlug(fileSlugTaken),
+    null,
+    description.trim() || null,
+  );
   if (!saved) return c.text("Slug is already taken", 409);
+  return c.redirect("/admin/files");
+});
+
+filesAdmin.get("/files/:id/description", (c) => {
+  const id = c.req.param("id");
+  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  if (!row) return c.notFound();
+  c.header("Cache-Control", "no-store");
+  return c.json({ description: row.description, status: descriptionStatus(id) });
+});
+
+filesAdmin.post("/files/:id/describe", (c) => {
+  const id = c.req.param("id");
+  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  if (!row || !canDescribe(row)) return c.notFound();
+  enqueueDescription(row, true);
+  return c.json({ status: "pending" }, 202);
+});
+
+filesAdmin.post("/files/:id/description", async (c) => {
+  const id = c.req.param("id");
+  const { description } = await c.req.parseBody();
+  if (typeof description !== "string" || description.length > 500)
+    return c.text("Invalid description", 400);
+  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  if (!row) return c.notFound();
+  cancelDescription(id);
+  db.update(schema.files)
+    .set({ description: description.trim() || null })
+    .where(eq(schema.files.id, id))
+    .run();
   return c.redirect("/admin/files");
 });
 

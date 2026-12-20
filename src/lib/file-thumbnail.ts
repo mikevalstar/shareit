@@ -11,7 +11,7 @@ const height = 216;
 const run = promisify(execFile);
 
 // Select raster decoders by signature. Never render uploaded SVGs as markup.
-function isRaster(header: Buffer) {
+export function isRaster(header: Buffer) {
   const hex = header.toString("hex");
   return (
     /^(ffd8ff|89504e470d0a1a0a|474946383[79]61|49492a00|4d4d002a)/.test(hex) ||

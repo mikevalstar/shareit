@@ -12,15 +12,17 @@ export async function generateDraft<T extends z.ZodObject>(
   signal: AbortSignal,
   regenerate = false,
   contextSize?: number,
+  image?: string,
 ) {
-  const { url, textModel } = ollamaConfig();
+  const { url, textModel, imageModel } = ollamaConfig();
   const res = await fetch(new URL("/api/generate", url), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     redirect: "error",
     signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
     body: JSON.stringify({
-      model: textModel,
+      model: image ? imageModel : textModel,
+      images: image ? [image] : undefined,
       stream: false,
       think: false,
       options: {

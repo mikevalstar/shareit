@@ -22,6 +22,7 @@ export const files = sqliteTable("files", {
   id: text("id").primaryKey(),
   slug: text("slug").notNull().unique(),
   filename: text("filename").notNull(),
+  description: text("description"),
   mime: text("mime").notNull(),
   size: integer("size").notNull(),
   storagePath: text("storage_path").notNull(),

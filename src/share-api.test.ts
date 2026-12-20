@@ -1317,3 +1317,123 @@ describe("admin thumbnails", () => {
     expect((await preview("plan/does-not-exist")).status).toBe(404);
   });
 });
+
+test("image uploads get private searchable descriptions and support regeneration and editing", async () => {
+  const original = process.env.OLLAMA_URL;
+  const sharp = (await import("sharp")).default;
+  let requests = 0;
+  let preview = "";
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      preview = ((await req.json()) as { images: [string] }).images[0];
+      requests++;
+      if (requests === 3) return new Response(null, { status: 503 });
+      return Response.json({ response: JSON.stringify({ description: "Sunflower " + requests }) });
+    },
+  });
+  try {
+    process.env.OLLAMA_URL = server.url.origin;
+    const png = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: "yellow" },
+    })
+      .png()
+      .toBuffer();
+    const form = new FormData();
+    form.set("file", new File([new Uint8Array(png)], "image.png", { type: "image/png" }));
+    const file = await json(await call("POST", "/api/files", { form }));
+    const admin = (path: string, method = "GET", body?: FormData) =>
+      app.fetch(
+        new Request("http://localhost/admin/files" + path, {
+          method,
+          body,
+          headers: { "x-api-key": "temporary-admin-test-key" },
+        }),
+      );
+    const path = "/" + file.id;
+    const status = async () => {
+      for (let i = 0; i < 100; i++) {
+        const result = await json(await admin(path + "/description"));
+        if (result.status !== "pending") return result;
+        await Bun.sleep(10);
+      }
+      throw new Error("Description timed out");
+    };
+    expect(await status()).toEqual({ status: "idle", description: "Sunflower 1" });
+    expect(preview.startsWith("/9j/")).toBe(true);
+    const page = await (await admin("?q=Sunflower")).text();
+    expect(page).toContain("Sunflower 1");
+    expect(page).toContain("Regenerate");
+    expect(await (await call("GET", "/api/files/" + file.slug)).text()).not.toContain("Sunflower");
+    expect((await call("POST", "/admin/files" + path + "/describe")).status).toBe(302);
+    expect((await admin(path + "/describe", "POST")).status).toBe(202);
+    expect((await status()).description).toBe("Sunflower 2");
+    const edit = new FormData();
+    edit.set("description", "My caption");
+    expect((await admin(path + "/description", "POST", edit)).status).toBe(302);
+    await admin(path + "/describe", "POST");
+    expect(await status()).toEqual({ status: "failed", description: "My caption" });
+    await admin(path + "/describe", "POST");
+    edit.set("description", "Manual override");
+    expect((await admin(path + "/description", "POST", edit)).status).toBe(302);
+    expect(await status()).toEqual({ status: "idle", description: "Manual override" });
+    // The next upload runs after the cancelled job on the same inference queue.
+    const next = await json(await call("POST", "/api/files", { form }));
+    for (let i = 0; i < 100; i++) {
+      if ((await json(await admin("/" + next.id + "/description"))).status !== "pending") break;
+      await Bun.sleep(10);
+    }
+    expect((await json(await admin("/" + next.id + "/description"))).status).toBe("idle");
+    expect((await status()).description).toBe("Manual override");
+  } finally {
+    server.stop(true);
+    if (original === undefined) delete process.env.OLLAMA_URL;
+    else process.env.OLLAMA_URL = original;
+  }
+});
+
+test("admins can add, search and clear a non-image description without enabling generation", async () => {
+  const file = await json(
+    await call("POST", "/api/files", { form: upload("notes.txt", "Notes", "text/plain") }),
+  );
+  const request = (path: string, body?: FormData) =>
+    app.fetch(
+      new Request("http://localhost/admin/files" + path, {
+        method: body ? "POST" : "GET",
+        body,
+        headers: { "x-api-key": "temporary-admin-test-key" },
+      }),
+    );
+  const save = (text: string) => {
+    const form = new FormData();
+    form.set("description", text);
+    return request("/" + file.id + "/description", form);
+  };
+  expect((await save("  Workshop <draft>  ")).status).toBe(302);
+  const search = async () => (await request("?q=Workshop")).text();
+  const html = await search();
+  expect(html).toContain("Workshop &lt;draft&gt;");
+  expect(html).toContain('id="edit-' + file.id + '"');
+  expect(html).not.toContain('data-describe="' + file.id + '"');
+  expect((await request("/" + file.id + "/describe", new FormData())).status).toBe(404);
+  expect((await save("x".repeat(501))).status).toBe(400);
+  expect((await save("")).status).toBe(302);
+  expect(await search()).not.toContain("notes.txt");
+});
+
+test("Files upload form accepts a manual description before image generation", async () => {
+  const headers = { "x-api-key": "temporary-admin-test-key" };
+  const url = "http://localhost/admin/files";
+  const page = await (await app.fetch(new Request(url, { headers }))).text();
+  const uploadForm = page.split('id="upload-form"')[1]?.split("</form>")[0];
+  expect(uploadForm).toMatch(/<textarea[^>]*name="description"[^>]*rows="3"/);
+  const body = upload("custom.png", "image", "image/png", { description: "  Custom caption  " });
+  expect((await app.fetch(new Request(url, { method: "POST", headers, body }))).status).toBe(302);
+  const result = await (
+    await app.fetch(new Request(url + "?q=Custom%20caption", { headers }))
+  ).text();
+  expect(result).toContain("custom.png");
+  expect(result).toContain(">Custom caption</span>");
+  expect(result).not.toContain(">Generating description…");
+});

@@ -85,6 +85,13 @@ host. For development with a remote host, forward the port over SSH
 (`ssh -N -L 127.0.0.1:11434:127.0.0.1:11434 user@host`).
 Manual link and snippet creation works without Ollama.
 
+New raster images uploaded through Files or the files API are described in the background.
+Shareit sends a metadata-free JPEG preview (up to 1024 px) to the configured Ollama server.
+Set `OLLAMA_IMAGE_MODEL` to override `OLLAMA_LINK_MODEL` for images. Use a vision-capable model.
+Use the pencil on any file to add or edit a private, searchable description (up to 500 characters).
+Save an empty description to clear it. Generate and Regenerate are available for supported images.
+If inference fails or the server restarts mid-job, use Generate to retry. Uploads remain available.
+
 ### Link thumbnails
 
 New links created in the admin form or API keep supplied images and YouTube

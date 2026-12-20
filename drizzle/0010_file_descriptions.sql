@@ -1,0 +1,1 @@
+ALTER TABLE `files` ADD `description` text;
