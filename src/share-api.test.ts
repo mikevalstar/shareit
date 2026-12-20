@@ -321,6 +321,62 @@ describe("snippets API", () => {
   });
 });
 
+describe("admin snippet suggestions", () => {
+  const suggest = (files: unknown[], key = process.env.ADMIN_API_KEY!) =>
+    app.fetch(
+      new Request("http://localhost/admin/api/snippet-suggestions", {
+        method: "POST",
+        headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ files }),
+      }),
+    );
+
+  test("requires admin access and nonempty code", async () => {
+    expect((await suggest([], "invalid")).status).toBe(401);
+    expect((await suggest([])).status).toBe(400);
+    expect((await suggest([{ filename: "", language: "", content: " " }])).status).toBe(400);
+  });
+
+  test("limits multi-file excerpts, avoids slug collisions and rejects invalid drafts", async () => {
+    const original = process.env.OLLAMA_URL;
+    const files = [
+      { filename: "echo.ts", language: "ts", content: "x".repeat(1_000_000) },
+      { filename: "test.ts", language: "ts", content: "echo(1)" },
+    ];
+    const draft = { title: "Echo", description: "Echoes its input.", slug: "Echo Example!" };
+    let response = JSON.stringify(draft);
+    let prompt = "";
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        prompt = ((await req.json()) as { prompt: string }).prompt;
+        return Response.json({ response });
+      },
+    });
+    try {
+      process.env.OLLAMA_URL = server.url.origin;
+      expect(
+        (await call("POST", "/api/snippets", { json: { files, slug: "echo-example" } })).status,
+      ).toBe(201);
+      expect(await json(await suggest(files))).toEqual({ ...draft, slug: "echo-example-2" });
+      expect(JSON.parse(prompt)).toEqual([{ ...files[0], content: "x".repeat(3072) }, files[1]]);
+      expect((await suggest([files[0]])).status).toBe(200);
+      expect(JSON.parse(prompt)).toEqual([{ ...files[0], content: "x".repeat(6144) }]);
+      const large = { filename: "界".repeat(200), language: "ts", content: "\\🎨".repeat(3000) };
+      expect((await suggest(Array(50).fill(large))).status).toBe(200);
+      expect(Buffer.byteLength(prompt)).toBeLessThanOrEqual(7168);
+      expect(JSON.parse(prompt)[0].content).toStartWith("\\🎨");
+      response = "{}";
+      expect((await suggest(files)).status).toBe(502);
+    } finally {
+      server.stop(true);
+      if (original === undefined) delete process.env.OLLAMA_URL;
+      else process.env.OLLAMA_URL = original;
+    }
+  });
+});
+
 describe("admin link suggestions", () => {
   const suggest = (target: string, key = process.env.ADMIN_API_KEY!) =>
     app.fetch(

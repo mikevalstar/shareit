@@ -10,6 +10,7 @@ import { newId } from "@/lib/ids";
 import { renderSnippetCard } from "@/lib/og-image";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
+import { snippetContext, suggestSnippet } from "@/lib/snippet-suggestions";
 import { track } from "@/lib/track";
 import { NewSnippet, type SnippetRow, Snippets, SnippetView } from "@/views/pages";
 import { renderSnippetFiles } from "@/views/pages/snippet-view";
@@ -128,6 +129,16 @@ snippetsAdmin.get("/snippets", (c) => {
 
   const meta = buildPageMeta("/admin/snippets", pq, total);
   return c.html(<Snippets rows={rows} now={now} meta={meta} />);
+});
+
+snippetsAdmin.post("/api/snippet-suggestions", async (c) => {
+  const body = await readJson(c, snippetContext);
+  if ("error" in body) return c.json({ error: body.error }, 400);
+  try {
+    return c.json(await suggestSnippet(body.data, c.req.raw.signal, snippetSlugTaken));
+  } catch {
+    return c.json({ error: "Couldn’t generate snippet suggestions." }, 502);
+  }
 });
 
 snippetsAdmin.get("/new/snippet", (c) => c.html(<NewSnippet />));

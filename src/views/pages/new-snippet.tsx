@@ -1,11 +1,15 @@
 import type { FC } from "hono/jsx";
 
 import { cls } from "@/components/cls";
-import { Field, FormPage, Submit } from "@/components/form-page";
+import { FormPage, Submit } from "@/components/form-page";
 import { Input } from "@/components/input";
-import { Label } from "@/components/label";
+import { DraftLabel } from "@/components/draft-label";
+import { snippetExcerptLimit } from "@/lib/snippet-suggestions";
+import { staticUrl } from "@/lib/static-url";
 import { LinkButton } from "@/components/link-button";
 import { Textarea } from "@/components/textarea";
+
+const editorSrc = await staticUrl("snippet-editor.js");
 
 const SnippetFileInput: FC<{ index: number }> = ({ index }) => (
   <div class="space-y-2 border-t border-border pt-3">
@@ -40,9 +44,38 @@ export const NewSnippet: FC = () => (
     wide
   >
     <form method="post" action="/admin/new/snippet" class="space-y-5">
-      <Field label="Title (optional)" name="title" placeholder="My snippet" />
       <div>
-        <Label for="description">Description (optional)</Label>
+        <span class={cls.label}>Files</span>
+        <div id="files" class="space-y-3">
+          <SnippetFileInput index={0} />
+        </div>
+        <button
+          type="button"
+          id="add-snippet-file"
+          class={`${cls.btn} ${cls.btnGhost} ${cls.btnSm} mt-3`}
+        >
+          + Add another file
+        </button>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          id="suggest-snippet"
+          data-excerpt-limit={snippetExcerptLimit}
+          hidden
+          class={`${cls.btn} ${cls.btnGhost} ${cls.btnSm}`}
+        >
+          Suggest with AI
+        </button>
+        <span class={cls.help} id="snippet-status" role="status"></span>
+      </div>
+      <div>
+        <DraftLabel field="title" label="Title" />
+        <Input id="title" name="title" placeholder="My snippet" />
+      </div>
+      <div>
+        <DraftLabel field="description" label="Description" />
         <Textarea
           id="description"
           name="description"
@@ -51,20 +84,9 @@ export const NewSnippet: FC = () => (
           class="!font-sans !text-sm !leading-normal"
         />
       </div>
-      <Field label="Custom slug (optional)" name="slug" placeholder="my-snippet" />
-
       <div>
-        <span class={cls.label}>Files</span>
-        <div id="files" class="space-y-3">
-          <SnippetFileInput index={0} />
-        </div>
-        <button
-          type="button"
-          onclick="addSnippetFile()"
-          class={`${cls.btn} ${cls.btnGhost} ${cls.btnSm} mt-3`}
-        >
-          + Add another file
-        </button>
+        <DraftLabel field="slug" label="Custom slug" />
+        <Input id="slug" name="slug" placeholder="my-snippet" />
       </div>
 
       <div class="flex items-center justify-end gap-3 pt-2">
@@ -77,22 +99,7 @@ export const NewSnippet: FC = () => (
       <template id="snippet-template">
         <SnippetFileInput index={0} />
       </template>
-      <script
-        dangerouslySetInnerHTML={{
-          __html: `
-            function addSnippetFile() {
-              const files = document.getElementById('files');
-              const next = document.getElementById('snippet-template').content.cloneNode(true);
-              for (const field of next.querySelectorAll('[name]')) {
-                field.name = field.name.replace('[0]', '[' + files.childElementCount + ']');
-              }
-              const filename = next.querySelector('input');
-              files.append(next);
-              filename.focus();
-            }
-          `,
-        }}
-      />
+      <script src={editorSrc} defer />
     </form>
   </FormPage>
 );

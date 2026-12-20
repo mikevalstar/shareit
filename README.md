@@ -48,7 +48,7 @@ bun dev
 
 Visit `http://localhost:3213`, log in, and start sharing.
 
-### Optional AI suggestions for short links
+### Optional AI suggestions for short links and snippets
 
 Paste a destination into the admin Links form. The original preview appears
 first, then AI drafts fill in untouched fields. Undo either draft independently
@@ -70,11 +70,20 @@ Suggestions use metadata only, without watching the video or reading captions.
 Other links and failed YouTube previews use URLMeta with the full URL when
 configured. Without metadata, a descriptive path or a short note helps.
 
+On **New snippet**, paste code and choose **Suggest with AI** to send file
+names, languages and up to 6,144 characters from the beginnings of up to 50
+files to Ollama. The server limits the serialized excerpts to 7 KiB, leaving
+room for instructions and the reply in an 8,192-token context. This is a
+conservative estimate for the default model. Review the title, description
+and available slug, undo individual suggestions or try again. Manual edits
+are preserved. Wait for suggestions before creating the snippet to use them.
+Saving with a blank slug generates a random URL as usual.
+
 The server defaults to `OLLAMA_URL=http://127.0.0.1:11434` and
 `OLLAMA_LINK_MODEL=qwen3.5:2b`. Run `ollama pull qwen3.5:2b` on the Ollama
 host. For development with a remote host, forward the port over SSH
 (`ssh -N -L 127.0.0.1:11434:127.0.0.1:11434 user@host`).
-Manual link creation works without Ollama.
+Manual link and snippet creation works without Ollama.
 
 ### Link thumbnails
 
