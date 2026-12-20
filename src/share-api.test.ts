@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -692,6 +692,110 @@ test("public guide index links to focused, credential-free guides", async () => 
     if (topic === "sites") expect(guide).toContain(`PUT ${SITE}/api/sites/<slug>`);
   }
   expect((await call("GET", "/llms/unknown.txt", { key: null })).status).toBe(404);
+});
+
+test("poll edits reject unknown and repeated IDs without losing votes", async () => {
+  const slug = "poll-edit";
+  const path = `/api/polls/${slug}`;
+  const created = await call("POST", "/api/polls", {
+    json: { title: "Where?", slug, options: ["Lake", "Beach"] },
+  });
+  expect(created.status).toBe(201);
+  const { id, options } = (await created.json()) as {
+    id: string;
+    options: { id: string; content: string }[];
+  };
+  const first = options[0]!;
+  const vote = await request(`/poll/${slug}`, {
+    method: "POST",
+    body: new URLSearchParams({ name: "Taylor", option: first.id }),
+  });
+  expect(vote.status).toBe(303);
+  const before = await json(await call("GET", path));
+  expect(before.voterCount).toBe(1);
+  for (const invalid of [
+    [{ ...first, id: "opt1…" }, "Park"],
+    [first, first],
+  ]) {
+    const res = await call("PATCH", path, { json: { title: "Changed", options: invalid } });
+    expect(res.status).toBe(400);
+    expect((await json(res)).error).toContain("option ID");
+  }
+  const form = new URLSearchParams({
+    title: "Changed",
+    "options[0][id]": first.id,
+    "options[0][content]": "Lake",
+    "options[1][id]": first.id,
+    "options[1][content]": "Beach",
+  });
+  const admin = await request(`/admin/polls/${id}`, {
+    method: "POST",
+    headers: { "X-Api-Key": "temporary-admin-test-key" },
+    body: form,
+  });
+  expect(admin.status).toBe(400);
+  expect(await json(await call("GET", path))).toEqual(before);
+  const revised = await call("PATCH", path, {
+    json: { options: ["Park", { ...first, content: "The lake" }] },
+  });
+  expect(revised.status).toBe(200);
+  expect(await json(revised)).toMatchObject({
+    voterCount: 1,
+    options: [
+      { content: "Park", votes: 0 },
+      { id: first.id, content: "The lake", votes: 1 },
+    ],
+  });
+});
+
+test("album expiry stops public reads at the boundary and limits image caching", async () => {
+  const sharp = (await import("sharp")).default;
+  const png = await sharp({
+    create: { width: 8, height: 8, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  const form = new FormData();
+  form.set("file", new File([png], "blue.png", { type: "image/png" }));
+  const path = "/api/albums/blue";
+  const album = await json(
+    await call("POST", "/api/albums", { json: { title: "Blue", slug: "blue" } }),
+  );
+  const photo = await json(await call("POST", path + "/photos", { form }));
+  const thumb = `${photo.url}/thumb.webp`;
+  const display = `${photo.url}/display.jpg`;
+  expect((await visit(thumb)).headers.get("cache-control")).toBe("public, max-age=604800");
+  const now = Math.floor(Date.now() / 1000) * 1000;
+  const expiry = new Date(now + 60_000);
+  try {
+    setSystemTime(now);
+    expect((await call("PATCH", path, { json: { expiresAt: expiry } })).status).toBe(200);
+    for (const url of [thumb, display, photo.originalUrl]) {
+      expect((await visit(url)).headers.get("cache-control")).toContain(
+        "max-age=60, must-revalidate",
+      );
+    }
+    setSystemTime(expiry);
+    for (const url of [
+      album.url,
+      photo.url,
+      thumb,
+      display,
+      photo.originalUrl,
+      `${album.url}/download.zip`,
+    ]) {
+      expect((await visit(url)).status).toBe(404);
+    }
+    const owner = await request(new URL(thumb).pathname, {
+      headers: { "X-Api-Key": "temporary-admin-test-key" },
+    });
+    expect(owner.status).toBe(200);
+    expect(owner.headers.get("cache-control")).toBe("private, no-store");
+    expect((await call("PATCH", path, { json: { expiresAt: null } })).status).toBe(200);
+    expect((await visit(album.url)).status).toBe(200);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("admin can immediately expire and restore a scheduled share", async () => {

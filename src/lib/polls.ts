@@ -1,11 +1,10 @@
-import { and, asc, eq, notInArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { newId } from "./ids";
 
 export type Poll = typeof schema.polls.$inferSelect;
 
-/* What the admin form and the API both resolve to before writing. Options with
-   an id that belongs to the poll are kept (votes and all); the rest are new. */
+/* Only options without an id are new. Existing ids retain their votes. */
 export type PollInput = {
   title: string;
   description: string | null;
@@ -82,13 +81,13 @@ export function slugTaken(slug: string, exceptId?: string) {
 }
 
 /* Creates the poll when id is omitted; otherwise rewrites it and its option list. */
-export function savePoll(input: PollInput, id?: string): string {
+export function savePoll(input: PollInput, id?: string): { id: string } | { error: string } {
   const pollId = id ?? newId();
-  const ownIds = new Set(id ? loadOptions(id).map((o) => o.id) : []);
-  const options = input.options.map((o) => {
-    const kept = !!o.id && ownIds.has(o.id);
-    return { id: kept && o.id ? o.id : newId(), kept, content: o.content };
-  });
+  const remaining = new Set(id ? loadOptions(id).map((o) => o.id) : []);
+  for (const option of input.options) {
+    if (option.id !== undefined && !remaining.delete(option.id))
+      return { error: "Unknown or duplicate option ID. Reload the poll before editing." };
+  }
   const fields = {
     slug: input.slug,
     title: input.title,
@@ -101,34 +100,27 @@ export function savePoll(input: PollInput, id?: string): string {
     if (id) {
       tx.update(schema.polls).set(fields).where(eq(schema.polls.id, id)).run();
       // Removed options take their votes with them (FK cascade).
-      tx.delete(schema.pollOptions)
-        .where(
-          and(
-            eq(schema.pollOptions.pollId, id),
-            notInArray(
-              schema.pollOptions.id,
-              options.map((o) => o.id),
-            ),
-          ),
-        )
-        .run();
+      if (remaining.size)
+        tx.delete(schema.pollOptions)
+          .where(inArray(schema.pollOptions.id, [...remaining]))
+          .run();
     } else {
       tx.insert(schema.polls)
         .values({ id: pollId, ...fields })
         .run();
     }
-    options.forEach((o, position) => {
-      if (o.kept) {
+    input.options.forEach((o, position) => {
+      if (o.id !== undefined) {
         tx.update(schema.pollOptions)
           .set({ content: o.content, position })
           .where(eq(schema.pollOptions.id, o.id))
           .run();
       } else {
         tx.insert(schema.pollOptions)
-          .values({ id: o.id, pollId, content: o.content, position })
+          .values({ id: newId(), pollId, content: o.content, position })
           .run();
       }
     });
   });
-  return pollId;
+  return { id: pollId };
 }

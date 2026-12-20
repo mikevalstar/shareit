@@ -325,7 +325,13 @@ albumsAdmin.post("/albums/:id/order/reset", (c) => {
 
 export const albumPublic = new Hono();
 
-const DERIVED_CACHE = "public, max-age=604800";
+function photoCache(album: Album, visibility: "public" | "private") {
+  const maxAge = visibility === "public" ? 604800 : 3600;
+  if (!album.expiresAt) return `${visibility}, max-age=${maxAge}`;
+  const remaining = Math.floor((album.expiresAt.getTime() - Date.now()) / 1000);
+  if (remaining <= 0) return "private, no-store";
+  return `${visibility}, max-age=${Math.min(maxAge, remaining)}, must-revalidate`;
+}
 
 function dateRange(photos: Photo[]) {
   const days = photos
@@ -476,7 +482,7 @@ albumPublic.get("/a/:slug/:photoId/thumb.webp", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: true });
   if (!found) return c.notFound();
   return new Response(Bun.file(photoPaths(found.photo).thumb), {
-    headers: { "Content-Type": "image/webp", "Cache-Control": DERIVED_CACHE },
+    headers: { "Content-Type": "image/webp", "Cache-Control": photoCache(found.album, "public") },
   });
 });
 
@@ -484,7 +490,7 @@ albumPublic.get("/a/:slug/:photoId/display.jpg", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: true });
   if (!found) return c.notFound();
   return new Response(Bun.file(photoPaths(found.photo).display), {
-    headers: { "Content-Type": "image/jpeg", "Cache-Control": DERIVED_CACHE },
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": photoCache(found.album, "public") },
   });
 });
 
@@ -500,7 +506,7 @@ albumPublic.get("/a/:slug/:photoId/original", async (c) => {
     headers: {
       "Content-Type": photo.mime,
       "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(photo.filename)}`,
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": photoCache(found.album, "private"),
     },
   });
 });

@@ -108,26 +108,31 @@ jq -n --rawfile html plan.html '{html: $html, dynamic: true}' |
   curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" --json @- {{SITE_URL}}/api/plans
 ```
 
-Page code — never define `window.claude` yourself; the server injects it before your scripts:
+The server injects `window.claude` before your scripts only in dynamic mode. Leave it undefined
+in static mode. In a module script, supply your own `render` and `showError` functions.
 
 ```js
-const db = await claude.use("db"); // null if the plan is not dynamic: render without data
-const todos = db.collection("todos");
-const stop = todos.orderBy("createdAt").onSnapshot(
-  (snap) => render(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-  (err) => showError(err.code),
-);
-await todos.add({ text: "Buy milk", done: false, createdAt: Date.now() });
-await todos.doc(id).update({ done: true });
-await todos.doc(id).delete();
+const db = await window.claude?.use("db");
+if (!db) {
+  render([]);
+} else {
+  const todos = db.collection("todos");
+  const stop = todos.orderBy("createdAt").onSnapshot(
+    (snap) => render(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+    (err) => showError(err.code),
+  );
+  // Call stop() when the view is removed.
+}
 ```
 
 API, matching Claude's `db` capability:
 - Paths: slash-separated, even segment count for a document (`tasks/t1`), odd for a collection
   (`tasks`, `boards/b1/columns`). Segments use letters, digits and `_ - . ~ : @ +`, at most 16
-  segments. A bad path throws `TypeError` when the ref is built.
+  segments, 200 bytes per segment and 1,000 bytes total. Neither `.` nor `..` is a valid
+  segment. A bad path throws `TypeError` when the ref is built.
 - `db.doc(path)`, `db.collection(path)`; `docRef.collection(name)`; `collection.doc(id?)` (omit the
-  id for a random one); `collection.add(data)` resolves the new ref.
+  id for a random one). Use `const ref = await todos.add(data)` in a user action, then
+  `await ref.update({ done: true })` or `await ref.delete()` as needed.
 - `docRef.get()` resolves a snapshot: `snap.exists` (boolean), `snap.id`, `snap.data()` (frozen;
   copy before editing). `docRef.set(data)` replaces the whole document, `update(data)` deep-merges
   objects (arrays replace) and requires the document to exist, `delete()` is idempotent and leaves
@@ -155,7 +160,7 @@ last-writer-wins with no transactions; there is no offline cache, so `metadata.f
 always `false`.
 
 Seed or read data from a script with the same calls over HTTP: POST JSON to
-`{{SITE_URL}}/p/<slug>/api` with `X-Share-Key` for every plan. Do not
+`{{SITE_URL}}/p/<slug>/api` with `X-Share-Key` for a dynamic plan. Do not
 hardcode starter data in the page; seed it after publishing, and have the page handle an empty store.
 
 ```bash

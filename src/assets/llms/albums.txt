@@ -89,4 +89,7 @@ Deleting whole albums is only possible from the admin UI.
 
 - Upload the edited exports (JPEG), never the RAW files that often sit next to them.
 
-Expired albums stay readable through the API. PATCH expiresAt to the current time to hide an album or null to restore it.
+Expired albums stay readable through the API. PATCH `expiresAt` to the current time to hide an
+album or null to restore it. Expiry stops new public requests at the server. Previously cached
+thumbnails and display images can remain available for up to seven days. Set expiry before
+sharing to cap the cache lifetime of newly served images.

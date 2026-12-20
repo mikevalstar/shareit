@@ -68,14 +68,16 @@ Update: `PATCH {{SITE_URL}}/api/polls/<slug>` with only the fields to change.
 - Changing options: `options` replaces the whole list, in order. To keep an option and its votes,
   pass `{ "id": "<option id from GET>", "content": "…" }`; plain strings are new options. Any
   existing option you leave out is deleted with its votes — GET the poll first and send back the
-  ids you want to keep.
+  ids you want to keep. Unknown or duplicate ids return 400 without changing the poll.
+
+For example, rename the first option while keeping all options and votes. Verify the poll
+and option order before editing.
 
 ```bash
-curl --fail-with-body -X PATCH \
-  -H "X-Share-Key: $SHAREIT_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{ "options": [{ "id": "opt1…", "content": "Go-karting (Nov 14)" }, "Bowling"] }' \
-  {{SITE_URL}}/api/polls/november-event
+poll={{SITE_URL}}/api/polls/november-event
+curl -fsS -H "X-Share-Key: $SHAREIT_KEY" "$poll" |
+  jq -e '{options: [.options[] | {id, content}]} | .options[0].content = "Go-karting (Nov 14)"' |
+  curl --fail-with-body -X PATCH -H "X-Share-Key: $SHAREIT_KEY" --json @- "$poll"
 ```
 
 - One question per poll. For a team event, poll the activity first, then a second poll for the date.

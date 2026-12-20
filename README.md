@@ -191,6 +191,9 @@ the agent runs and point it at that URL, and it can share on your behalf.
 
 Admin Settings offers copyable installation commands for Codex, Claude Code, Grok Build, Antigravity and GitHub Copilot and a public download at
 `/skills/shareit/SKILL.md`. The skill reads the live guide and contains no credentials.
+Fetch guides without credentials using `curl -fsS`. Python clients should identify themselves
+with a descriptive `User-Agent` such as `ShareItGuideReader/1.0`. Cloudflare can reject the
+default urllib client with [error 1010](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/).
 
 ### Search
 
@@ -310,6 +313,9 @@ shows the raw documents and can wipe them even when dynamic mode is off. Each pl
 **Bundle dynamic pages into a single HTML file.** Inline scripts and styles, embed assets as
 data URLs and precompile JSX. External scripts, assets, frames, dynamic code evaluation and
 connections outside the plan’s own data API are blocked. Static plans keep their existing policy.
+Turning off dynamic mode removes the injected runtime. Check for it before using shared data.
+A data endpoint 401 can also mean the plan is missing or static. Check the plan listing before
+replacing a share key.
 
 Every dynamic page receives a bearer token scoped to that plan. Anyone with a public link
 can open the page and get a token. Use a password for private data. Tokens expire after at
@@ -336,8 +342,9 @@ JSON in, JSON out. Option and description content is Markdown or HTML.
 | `GET`   | `/api/polls/:slug` | Poll, options with ids + counts, and each voter's picks    |
 | `PATCH` | `/api/polls/:slug` | Change any field; `closesAt` set to now closes, `null` reopens |
 
-`PATCH` with `options` replaces the list: pass `{ "id", "content" }` for options to
-keep (and keep their votes), plain strings for new ones. Full examples are in
+`PATCH` with `options` replaces the list. Pass `{ "id", "content" }` for options to
+keep with their votes and plain strings for new ones. Omitted options lose their votes.
+Unknown or repeated IDs return 400 and leave the poll unchanged. Full examples are in
 [`src/assets/llms/polls.txt`](src/assets/llms/polls.txt).
 
 ### Albums
@@ -352,6 +359,8 @@ keep (and keep their votes), plain strings for new ones. Full examples are in
 
 One photo per request; behind Cloudflare each request must stay under 100 MB.
 Accepted formats: JPEG, PNG, WebP, AVIF, TIFF (no RAW).
+Expiry blocks new public requests immediately. Thumbnails and display images can stay cached
+for up to seven days. A scheduled expiry caps the lifetime of newly served copies.
 
 ### Sites
 

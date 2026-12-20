@@ -1,7 +1,8 @@
 # ShareIt agent guide
 
-Start here for {{SITE_URL}}. Read only the guide for the requested task. Fetch guides
-without credentials. For a revision, find the original first and use its update instructions.
+Start here for {{SITE_URL}}. Fetch relevant guides without credentials.
+With Python urllib, set a descriptive `User-Agent` such as `ShareItGuideReader/1.0` to avoid
+Cloudflare error 1010. For a revision, find the original first and use its update instructions.
 
 ## Find an existing share
 
@@ -35,6 +36,8 @@ The owner can find it at `{{SITE_URL}}/admin/settings`. Never ask them to paste 
 Send the key only as the `X-Share-Key` header on requests to `{{SITE_URL}}/api/...`, or to a
 dynamic plan's data endpoint `{{SITE_URL}}/p/<slug>/api`.
 Never print it, enable request tracing, include it in shared content or URLs, or forward it
-to another host. On `401`, ask the user to check or replace `SHAREIT_KEY` before retrying.
+to another host. On `401` from `/api/...`, ask the user to check `SHAREIT_KEY` before retrying.
+For a plan data `401`, first check `GET /api/plans?q=<slug>` for an exact slug with `dynamic: true`.
+Missing plans and plans with dynamic mode off also return `401` on the data endpoint.
 Other common errors include `400` bad input, `404` not found, `409` slug taken (or reserved),
 `413` too large, and `415` unsupported image format. Check the HTTP status and any JSON `error` message.

@@ -1,6 +1,6 @@
 import { mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { and, asc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import exifr from "exifr";
 import sharp, { type Metadata } from "sharp";
 import { db, schema } from "@/db";
@@ -184,7 +184,7 @@ async function readExif(buf: Buffer): Promise<{ exif: PhotoExif; takenAt: Date |
 // ─── Reads ──────────────────────────────────────────────────────────────────
 
 const notExpired = (now: Date) =>
-  or(isNull(schema.albums.expiresAt), gte(schema.albums.expiresAt, now));
+  or(isNull(schema.albums.expiresAt), gt(schema.albums.expiresAt, now));
 
 export const albumBySlug = (slug: string) =>
   db.select().from(schema.albums).where(eq(schema.albums.slug, slug)).get();

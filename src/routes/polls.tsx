@@ -164,7 +164,8 @@ pollsAdmin.post("/new/poll", async (c) => {
   const slug = poll.slug || newSlug();
   if (slugTaken(slug)) return formError(c, poll, `/poll/${slug} is already taken`);
 
-  savePoll({ ...poll, slug, description: poll.description || null });
+  const saved = savePoll({ ...poll, slug, description: poll.description || null });
+  if ("error" in saved) return formError(c, poll, saved.error);
   return c.redirect(`/poll/${slug}`);
 });
 
@@ -200,7 +201,8 @@ pollsAdmin.post("/polls/:id", async (c) => {
   const slug = poll.slug || existing.slug;
   if (slugTaken(slug, id)) return formError(c, { ...poll, id }, `/poll/${slug} is already taken`);
 
-  savePoll({ ...poll, slug, description: poll.description || null }, id);
+  const saved = savePoll({ ...poll, slug, description: poll.description || null }, id);
+  if ("error" in saved) return formError(c, { ...poll, id }, saved.error);
   return c.redirect("/admin/polls");
 });
 
@@ -514,7 +516,7 @@ pollApi.post("/polls", async (c) => {
   const slug = d.slug ?? newSlug();
   if (slugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
 
-  const id = savePoll({
+  const saved = savePoll({
     title: d.title,
     description: cleanDescription(d.description),
     slug,
@@ -522,8 +524,9 @@ pollApi.post("/polls", async (c) => {
     closesAt: toDate(d.closesAt),
     options: d.options,
   });
-  const poll = db.select().from(schema.polls).where(eq(schema.polls.id, id)).get();
-  uploadTags(c, "polls", id);
+  if ("error" in saved) return c.json(saved, 400);
+  const poll = db.select().from(schema.polls).where(eq(schema.polls.id, saved.id)).get();
+  uploadTags(c, "polls", saved.id);
   return poll ? c.json(pollJson(poll), 201) : c.json({ error: "Poll vanished" }, 500);
 });
 
@@ -541,7 +544,7 @@ pollApi.patch("/polls/:slug", async (c) => {
   const slug = d.slug ?? poll.slug;
   if (slugTaken(slug, poll.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
 
-  savePoll(
+  const saved = savePoll(
     {
       title: d.title ?? poll.title,
       description: d.description === undefined ? poll.description : cleanDescription(d.description),
@@ -552,6 +555,7 @@ pollApi.patch("/polls/:slug", async (c) => {
     },
     poll.id,
   );
+  if ("error" in saved) return c.json(saved, 400);
   const updated = bySlug(slug);
   return updated ? c.json(pollJson(updated)) : c.json({ error: "Poll vanished" }, 500);
 });

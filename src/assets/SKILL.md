@@ -4,7 +4,7 @@ description: Use ShareIt to find, retrieve or revise plans and publish plans, li
 ---
 
 Before using ShareIt, read the current guide index with `curl -fsS '{{SITE_URL}}/llms.txt'`.
-Fetch the linked guide for the requested task. Use the search guide first when locating an existing share.
+Use `curl -fsS` for linked guides too. Read the search guide first when locating an existing share.
 For new shares, follow the tags guide to reuse or create private topic tags where helpful. Skip Inbox.
 Read guides without credentials. If a required guide is unavailable, stop and report the error.
 
