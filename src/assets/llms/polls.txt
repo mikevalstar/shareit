@@ -1,0 +1,83 @@
+# Polls
+
+[Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
+
+A poll is served at `{{SITE_URL}}/poll/<slug>`; share that URL (it unfurls with a preview card in
+Slack). Voters give their name once and can change their vote until the poll closes. JSON in, JSON
+out.
+
+Poll titles must be nonblank and at most 200 characters. Descriptions
+allow up to 10,000 characters. Changing a slug breaks existing links.
+
+Fields:
+
+- `title` (string, required) — the question.
+- `options` (array, required, 2–50) — each is Markdown or HTML, e.g. `"[Go-karting](https://…) — $45"`.
+  On create, plain strings. On update, see "Changing options" below.
+- `description` (string or null) — Markdown or HTML shown above the options: budget, dates, context.
+- `slug` (string) — custom URL part, letters/numbers/`-`/`_`, max 40. Random if omitted.
+- `multi` (boolean, default `false`) — `true` lets voters pick any number of options.
+- `closesAt` (ISO 8601 with offset, or null) — when voting stops. `null` means open until closed.
+
+Create — response is `201` with the full poll:
+
+```bash
+curl --fail-with-body -X POST \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "What should we do for the November team event?",
+    "description": "Budget is **$60/person**. Pick everything you would enjoy.",
+    "slug": "november-event",
+    "multi": true,
+    "closesAt": null,
+    "options": [
+      "[Go-karting](https://example.com/karts) at the speedway",
+      "Escape room — two rooms of 6",
+      "Cooking class"
+    ]
+  }' \
+  {{SITE_URL}}/api/polls
+```
+
+Poll response shape (create, read, and update all return this):
+
+```json
+{
+  "id": "…",
+  "slug": "november-event",
+  "title": "What should we do for the November team event?",
+  "description": "Budget is **$60/person**. Pick everything you would enjoy.",
+  "multi": true,
+  "closesAt": null,
+  "closed": false,
+  "url": "{{SITE_URL}}/poll/november-event",
+  "apiUrl": "{{SITE_URL}}/api/polls/november-event",
+  "voterCount": 2,
+  "options": [{ "id": "opt1…", "content": "[Go-karting](…) at the speedway", "votes": 2 }],
+  "voters": [{ "name": "Sam", "optionIds": ["opt1…"], "votedAt": "2026-10-21T14:03:00.000Z" }]
+}
+```
+
+Read results: `GET {{SITE_URL}}/api/polls/<slug>`. List all polls: `GET {{SITE_URL}}/api/polls`
+(slug, title, closed, url, apiUrl, createdAt for each).
+
+Update: `PATCH {{SITE_URL}}/api/polls/<slug>` with only the fields to change.
+
+- Close now: `{ "closesAt": "<current time, ISO 8601>" }`. Reopen: `{ "closesAt": null }`.
+- Changing options: `options` replaces the whole list, in order. To keep an option and its votes,
+  pass `{ "id": "<option id from GET>", "content": "…" }`; plain strings are new options. Any
+  existing option you leave out is deleted with its votes — GET the poll first and send back the
+  ids you want to keep.
+
+```bash
+curl --fail-with-body -X PATCH \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "options": [{ "id": "opt1…", "content": "Go-karting (Nov 14)" }, "Bowling"] }' \
+  {{SITE_URL}}/api/polls/november-event
+```
+
+- One question per poll. For a team event, poll the activity first, then a second poll for the date.
+- Keep option text short; put details in links or the description. The first ~60 characters of each
+  option show on the Slack preview card.

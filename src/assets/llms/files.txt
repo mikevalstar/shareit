@@ -1,0 +1,58 @@
+# Files
+
+[Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
+
+A file is served at `{{SITE_URL}}/f/<slug>` with its original name and type; share that URL. The
+browser shows it inline when it can (PDFs, images, text) and downloads it otherwise. HTML and SVG
+are shown with scripts disabled. Every download is counted.
+
+Upload — **one file per request**, multipart field `file`, up to 100 MB by default (keep the whole
+request under 100 MB including multipart overhead). Optional form fields: `slug` (letters,
+numbers, `-`, `_`, max 40; random if omitted) and `expiresAt` (ISO 8601 with offset). Response is
+`201` with the file:
+
+```bash
+curl --fail-with-body -sS -X POST \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -F "file=@report.pdf" \
+  -F "slug=q3-report" \
+  -F "expiresAt=2027-01-31T23:59:00-05:00" \
+  {{SITE_URL}}/api/files
+```
+
+File response shape (create, read, and update all return this):
+
+```json
+{
+  "id": "…",
+  "slug": "q3-report",
+  "filename": "report.pdf",
+  "mime": "application/pdf",
+  "size": 482113,
+  "expiresAt": "2027-02-01T04:59:00.000Z",
+  "expired": false,
+  "url": "{{SITE_URL}}/f/q3-report",
+  "apiUrl": "{{SITE_URL}}/api/files/q3-report",
+  "createdAt": "2026-12-12T15:00:00.000Z"
+}
+```
+
+Read: `GET {{SITE_URL}}/api/files/<slug>`. List all files: `GET {{SITE_URL}}/api/files`.
+
+Update: `PATCH {{SITE_URL}}/api/files/<slug>` with JSON holding only the fields to change: `slug`,
+`filename` (the download name), `expiresAt` (`null` = never). The content can't be replaced; upload
+a new file and expire the old one instead.
+
+```bash
+curl --fail-with-body -X PATCH \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "filename": "q3-report-final.pdf", "expiresAt": null }' \
+  {{SITE_URL}}/api/files/q3-report
+```
+
+## Expiry
+
+Expired shares return 404 publicly but remain available through the API with `expired: true`.
+PATCH `expiresAt` to the current time to hide a share or `null` to restore it. Expiry retains
+the underlying data. There is no permanent delete action for this type.

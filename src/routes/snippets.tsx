@@ -249,7 +249,7 @@ snippetPublic.get("/s/:slug", async (c) => {
 });
 
 // ─── API (X-Share-Key) ──────────────────────────────────────────────────────
-// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+// Contract documented for agents in src/assets/llms/snippets.txt — keep the two in sync.
 
 export const snippetApi = new Hono();
 

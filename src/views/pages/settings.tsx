@@ -6,10 +6,19 @@ import { CopyIcon, EyeIcon, EyeOffIcon, RotateIcon } from "@/components/icons";
 import { Input } from "@/components/input";
 import { PageHero } from "@/components/page-hero";
 import { CreateBar } from "@/components/share-list";
+import { siteUrl } from "@/lib/config";
 import type { ollamaStatus } from "@/lib/ollama";
 import { staticUrl } from "@/lib/static-url";
 import { Layout } from "@/views/layout";
 
+const skillUrl = `${siteUrl}/skills/shareit/SKILL.md`;
+const skillTools = [
+  ["Codex", ".agents"],
+  ["Claude Code", ".claude"],
+  ["Grok Build", ".agents"],
+  ["Antigravity", ".gemini/config"],
+  ["GitHub Copilot", ".copilot"],
+] as const;
 const STATUS_SCRIPT = await staticUrl("ollama-status.js");
 
 export const Settings: FC<{ shareKey: string }> = ({ shareKey }) => (
@@ -76,6 +85,69 @@ export const Settings: FC<{ shareKey: string }> = ({ shareKey }) => (
           </Button>
         </form>
       </div>
+    </CreateBar>
+    <CreateBar>
+      <h2 class="text-lg font-semibold">ShareIt agent skill</h2>
+      <p class="mt-2 text-sm">
+        The skill tells your agent to read the latest{" "}
+        <a class="text-primary underline underline-offset-2" href="/llms.txt">
+          API guide
+        </a>{" "}
+        before using ShareIt. It contains no key. Set <code>SHAREIT_KEY</code> separately. Anyone
+        with the key can list and download all plans, including password-protected ones.
+      </p>
+      <a
+        class="mt-2 block break-all text-sm text-primary underline underline-offset-2"
+        href={skillUrl}
+        download="SKILL.md"
+      >
+        {skillUrl}
+      </a>
+      <fieldset class="mt-4 min-w-0">
+        <legend class="text-sm font-semibold">Install for your user</legend>
+        <div class="mt-2 flex flex-wrap gap-2">
+          {skillTools.map(([name, directory], index) => {
+            const path = `$HOME/${directory}/skills/shareit`;
+            const command = `curl -fsS --create-dirs -o "${path}/SKILL.md" '${skillUrl}'`;
+            return (
+              <div class="contents">
+                <input
+                  class="peer sr-only"
+                  type="radio"
+                  name="skill-tool"
+                  id={`skill-${index}`}
+                  checked={index === 0}
+                  value={name}
+                />
+                <label
+                  for={`skill-${index}`}
+                  class="cursor-pointer rounded-full border border-border px-3 py-1.5 text-sm hover:border-primary/50 peer-checked:border-primary peer-checked:bg-primary-light/40 peer-checked:text-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary"
+                >
+                  {name}
+                </label>
+                <div class="order-last hidden min-w-0 basis-full peer-checked:block">
+                  <p class="mt-1 text-sm">
+                    Run in a terminal to install or update ShareIt for {name}, then start a new
+                    session.
+                  </p>
+                  <div class="mt-2 flex items-center gap-2">
+                    <code class="min-w-0 break-all text-sm">{command}</code>
+                    <IconButton
+                      type="button"
+                      class="copy-btn h-10 w-10 shrink-0"
+                      data-clipboard-text={command}
+                      title="Copy install command"
+                      aria-label={`Copy install command for ${name}`}
+                    >
+                      <CopyIcon />
+                    </IconButton>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
     </CreateBar>
     <CreateBar>
       <div class="flex items-center justify-between gap-3">

@@ -1,0 +1,60 @@
+# Sites
+
+[Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
+
+Use a site to publish a static build at `{{SITE_URL}}/sites/<slug>/`. Each POST creates one
+independent share. Upload the **built output** only. Include `index.html` at the ZIP root or
+inside one enclosing folder. Use relative URLs like `./assets/app.js` (Vite: `--base=./`).
+A leading `/` points to the server root. Directories serve their own `index.html`. Missing
+files return 404, so use hash routing for a single-page app. JavaScript runs in a sandbox
+without cookies, local storage, service workers or form submission.
+
+Check the build for secrets, private source maps and stray files. Hidden paths and
+`__MACOSX` are skipped. Symlinks, encrypted entries and unsafe paths are rejected.
+Keep requests below 100 MB by default, with at most 10,000 ZIP entries and 500 MiB unpacked.
+
+From the project root, deploy a fresh ZIP of `dist/` with multipart field `file`:
+
+```bash
+(
+  set -e
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  (cd dist && zip -qr "$tmp/site.zip" .)
+  curl --fail-with-body -H "X-Share-Key: $SHAREIT_KEY" \
+    -F "file=@$tmp/site.zip" \
+    {{SITE_URL}}/api/sites
+)
+```
+
+Optional multipart fields are `slug` (1–40 letters, digits, underscores or hyphens, random
+if omitted) and `expiresAt` (future ISO 8601 timestamp with offset, default never).
+A taken slug returns 409. Uploading again with a fresh slug leaves previous sites intact.
+On 201 the JSON includes `id`, `slug`, `filename`, `size` (unpacked bytes), `fileCount`,
+`createdAt`, `expiresAt`, `expired`, `url` and `apiUrl`. Verify the returned public `url`
+and a linked asset without the key, then share `url` including its trailing slash.
+
+## Republish a site
+
+To update an existing site in place, send a complete new ZIP to `PUT {{SITE_URL}}/api/sites/<slug>`.
+Use the site's existing slug. Verify it matches the requested site first. For example, to replace
+the site named `demo` with a freshly built archive:
+
+```bash
+curl --fail-with-body -X PUT -H "X-Share-Key: $SHAREIT_KEY" \
+  -F "file=@site.zip" {{SITE_URL}}/api/sites/demo
+```
+
+A 200 response returns the updated site with the same public URL, ID, view history and expiry.
+Files omitted from the new ZIP disappear. Invalid uploads leave the current site live.
+Verify the updated public page and an asset without the key. On 404 the site is missing or
+expired. On 409 recheck the site before retrying because another deployment may have won.
+
+## Manage sites
+
+- List with `GET {{SITE_URL}}/api/sites` or read with `GET {{SITE_URL}}/api/sites/<slug>`.
+- PATCH the returned `apiUrl` with JSON `{"expiresAt":"2030-01-01T00:00:00Z"}` to schedule
+  deletion or `{"expiresAt":null}` to cancel it while live.
+- DELETE the `apiUrl` to remove the entire deployment. A past expiry also deletes it.
+  Both return `{"deleted":true}`. Expiry is permanent. Never delete a site to resolve a
+  slug conflict without the owner's approval.

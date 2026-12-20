@@ -1,0 +1,67 @@
+# Short links
+
+[Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
+
+A short link at `{{SITE_URL}}/<slug>` redirects to its target; share that URL. Every visit is
+counted. JSON in, JSON out.
+
+On creation without an image, Shareit may visit the destination to capture a private admin
+thumbnail. Avoid submitting single-use URLs without a preview image.
+
+Fields:
+
+- `target` (string, required) — the `http://` or `https://` URL to redirect to.
+- `slug` (string) — letters/numbers/`-`/`_`, max 40. Random if omitted. `admin`, `api`, `login`,
+  `logout`, `inbox`, and `static` are reserved and answer `409`.
+- `title` (string or null) — the owner's label in the admin list.
+- `pageTitle`, `description`, `image` (string or null) — what the target page is about, shown in
+  the admin list. `image` must be an `http(s)` URL. Optional.
+- `expiresAt` (ISO 8601 with offset, or null) — after this the link stops redirecting.
+
+Create — response is `201` with the link:
+
+```bash
+curl --fail-with-body -sS -X POST \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "target": "https://example.com/a/very/long/path", "slug": "docs", "title": "Team docs" }' \
+  {{SITE_URL}}/api/links
+```
+
+Link response shape (create, read, and update all return this):
+
+```json
+{
+  "id": "…",
+  "slug": "docs",
+  "target": "https://example.com/a/very/long/path",
+  "title": "Team docs",
+  "pageTitle": null,
+  "description": null,
+  "image": null,
+  "expiresAt": null,
+  "expired": false,
+  "url": "{{SITE_URL}}/docs",
+  "apiUrl": "{{SITE_URL}}/api/links/docs",
+  "createdAt": "2026-12-12T15:00:00.000Z"
+}
+```
+
+Read: `GET {{SITE_URL}}/api/links/<slug>`. List all links: `GET {{SITE_URL}}/api/links`.
+
+Update: `PATCH {{SITE_URL}}/api/links/<slug>` with only the fields to change; `null` clears an
+optional field. Changing `target` keeps the short URL working and points it somewhere new.
+
+```bash
+curl --fail-with-body -X PATCH \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "target": "https://example.com/new/path" }' \
+  {{SITE_URL}}/api/links/docs
+```
+
+## Expiry
+
+Expired shares return 404 publicly but remain available through the API with `expired: true`.
+PATCH `expiresAt` to the current time to hide a share or `null` to restore it. Expiry retains
+the underlying data. There is no permanent delete action for this type.

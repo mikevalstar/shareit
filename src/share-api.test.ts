@@ -121,13 +121,29 @@ describe("share key", () => {
     expect((await request("/admin/settings")).headers.get("location")).toBe("/login");
     const settings = await request("/admin/settings", { headers });
     expect(settings.headers.get("cache-control")).toContain("no-store");
-    expect(await settings.text()).toContain(key);
+    const page = await settings.text();
+    expect(page).toContain(key);
+    expect(page).toContain(`${SITE}/skills/shareit/SKILL.md`);
+    const choices = page.split('name="skill-tool"').slice(1);
+    expect(choices).toHaveLength(5);
+    for (const [tool, directory] of [
+      ["Codex", ".agents"],
+      ["Claude Code", ".claude"],
+      ["Grok Build", ".agents"],
+      ["Antigravity", ".gemini/config"],
+      ["GitHub Copilot", ".copilot"],
+    ]) {
+      const choice = choices.find((item) => item.includes(`Copy install command for ${tool}`));
+      expect(choice?.split(`$HOME/${directory}/skills/shareit/SKILL.md`)).toHaveLength(3);
+    }
     const plans = await (await request("/admin/plans", { headers })).text();
     expect(plans).toContain('href="/admin/settings"');
     expect(plans).not.toContain(key);
   });
 
   const endpoints: [string, string][] = [
+    ["GET", "/api/plans"],
+    ["GET", "/api/plans/Ab3def4Gh5jk.html"],
     ["POST", "/api/plans"],
     ["PATCH", "/api/plans/Ab3def4Gh5jk.html"],
     ["GET", "/api/polls"],
@@ -552,14 +568,105 @@ describe("links API", () => {
   });
 });
 
-test("llms.txt documents the new endpoints with the site URL filled in", async () => {
-  const text = await (await app.fetch(new Request("http://localhost/llms.txt"))).text();
-  for (const path of ["/api/sites", "/api/files", "/api/snippets", "/api/links"]) {
-    expect(text).toContain(`${SITE}${path}`);
-  }
-  expect(text).toContain(`PUT ${SITE}/api/sites/<slug>`);
-  expect(text).not.toContain("{{SITE_URL}}");
+test("the public skill downloads without credentials and points to the live guide", async () => {
+  const res = await call("GET", "/skills/shareit/SKILL.md", { key: null });
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-disposition")).toContain("attachment");
+  const text = await res.text();
+  expect(text).toStartWith("---\nname: shareit");
+  expect(text).toContain(`${SITE}/llms.txt`);
   expect(text).not.toContain(key);
+  expect(text).not.toContain("{{SITE_URL}}");
+});
+
+test("discover private plan metadata and retrieve the exact editable source", async () => {
+  const html = "<title>Discovery 100% ✨</title>\r\n<body>original</body>";
+  const plan = await json(
+    await call("POST", "/api/plans", {
+      json: { html, dynamic: true, generatePassword: true, tags: [" Project ", "project"] },
+    }),
+  );
+  const path = `/api/plans/${plan.slug}.html`;
+  const res = await call(
+    "GET",
+    "/api/plans?q=discovery%20100%25&tag=PROJECT&from=2000-01-01&to=2099-12-31",
+  );
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  const list = await json(res);
+  expect(list).toMatchObject({
+    total: 1,
+    page: 1,
+    pageSize: 50,
+    plans: [
+      {
+        slug: plan.slug,
+        tags: ["project"],
+        dynamic: true,
+        passwordProtected: true,
+        updateUrl: SITE + path,
+      },
+    ],
+  });
+  for (const field of ["passwordHash", "storagePath", "dataSecret", "generatedPassword"])
+    expect(JSON.stringify(list)).not.toContain(field);
+  for (const filter of ["page=2", "to=2000-01-01", "from=2099-12-31", "tag=proj"]) {
+    expect((await json(await call("GET", `/api/plans?q=${plan.slug}&${filter}`))).plans).toEqual(
+      [],
+    );
+  }
+  for (const filter of ["from=2026-02-30", "from=2026-02-01&to=2026-01-01", "page=0"]) {
+    expect((await call("GET", `/api/plans?${filter}`)).status).toBe(400);
+  }
+  const source = await call("GET", path);
+  expect(source.headers.get("content-disposition")).toContain("attachment");
+  expect(source.headers.get("cache-control")).toBe("no-store");
+  expect(await source.text()).toBe(html);
+  expect((await call("GET", "/api/plans/invalid")).status).toBe(400);
+  expect((await call("GET", "/api/plans/222222222222.html")).status).toBe(404);
+  expect((await call("PATCH", path, { json: { tags: [" "] } })).status).toBe(400);
+  expect((await call("PATCH", path, { json: { tags: ["new-tag"] } })).status).toBe(200);
+  const put = await app.fetch(
+    new Request(SITE + path, {
+      method: "PUT",
+      headers: { "X-Share-Key": key },
+      body: "replacement",
+    }),
+  );
+  expect(put.status).toBe(200);
+  expect((await json(await call("GET", `/api/plans?q=${plan.slug}&tag=new-tag`))).total).toBe(1);
+  expect(await (await call("GET", path)).text()).toBe("replacement");
+});
+
+test("public guide index links to focused, credential-free guides", async () => {
+  const read = async (path: string) => {
+    const res = await call("GET", path, { key: null });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+    const text = await res.text();
+    expect(text).not.toContain("{{SITE_URL}}");
+    expect(text).not.toContain(key);
+    return text;
+  };
+  const index = await read("/llms.txt");
+  expect(index).toContain("X-Share-Key");
+  expect(index).not.toContain("curl ");
+  const topics = ["plans", "polls", "albums", "files", "sites", "snippets", "links"];
+  for (const topic of [...topics, "inbox", "search"]) {
+    const path = `/llms/${topic}.txt`;
+    expect(index).toContain(SITE + path);
+    const guide = await read(path);
+    expect(guide).toContain(SITE + "/llms.txt");
+    expect(guide.split("```").length % 2).toBe(1);
+    if (topic === "search") {
+      for (const kind of topics) expect(guide).toContain(`/api/${kind}`);
+    } else if (topic === "inbox") {
+      expect(guide).toContain(SITE + "/inbox");
+    } else {
+      expect(guide).toContain(`${SITE}/api/${topic}`);
+    }
+    if (topic === "sites") expect(guide).toContain(`PUT ${SITE}/api/sites/<slug>`);
+  }
+  expect((await call("GET", "/llms/unknown.txt", { key: null })).status).toBe(404);
 });
 
 test("admin can immediately expire and restore a scheduled share", async () => {

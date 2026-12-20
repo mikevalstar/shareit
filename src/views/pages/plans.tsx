@@ -58,7 +58,7 @@ export const Plans: FC<{
         <>
           Publish HTML up to {formatSize(maxBytes)} from your shell and keep the same link as you
           make changes.{" "}
-          <a class="text-primary underline underline-offset-2" href="/llms.txt">
+          <a class="text-primary underline underline-offset-2" href="/llms/plans.txt">
             API guide
           </a>
         </>

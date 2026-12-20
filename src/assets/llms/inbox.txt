@@ -1,0 +1,15 @@
+# Send a private file to the owner
+
+[Guide index]({{SITE_URL}}/llms.txt)
+
+Use the Inbox only for delivery to the owner. To create a public download, use
+[Files]({{SITE_URL}}/llms/files.txt). Inbox uploads require no key. Never send X-Share-Key here.
+
+POST one nonempty multipart file (50 MiB by default) with an optional note of up to 500 characters.
+
+```bash
+curl -sS -D - -o /dev/null -F 'file=@report.pdf' --form-string 'note=For review' {{SITE_URL}}/inbox
+```
+
+Check the redirect Location before reporting success. Only `/inbox?ok=1` confirms delivery.
+An `err` of `empty`, `too-large` or `rate` indicates failure. A successful upload has no public URL.

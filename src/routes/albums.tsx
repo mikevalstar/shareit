@@ -515,7 +515,7 @@ albumPublic.get("/a/:slug/:photoId/original", async (c) => {
 });
 
 // ─── API (X-Share-Key) ──────────────────────────────────────────────────────
-// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+// Contract documented for agents in src/assets/llms/albums.txt — keep the two in sync.
 
 export const albumApi = new Hono();
 

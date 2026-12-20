@@ -264,7 +264,7 @@ shortlinkPublic.get("/:slug{[a-zA-Z0-9_-]{1,40}}", (c) => {
 });
 
 // ─── API (X-Share-Key) ──────────────────────────────────────────────────────
-// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+// Contract documented for agents in src/assets/llms/links.txt — keep the two in sync.
 
 export const linkApi = new Hono();
 

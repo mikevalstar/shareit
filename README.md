@@ -149,7 +149,8 @@ Without these tools, PDFs get a file type and size card like other unsupported f
 | `/a/:slug/:photoId`      | Public photo page with camera details |
 | `/a/:slug/:photoId/original` | Original download (tracked)  |
 | `/a/:slug/download.zip`  | Whole album as a streamed zip    |
-| `/llms.txt`              | API guide for AI agents (no secrets) |
+| `/llms.txt`              | Agent guide index and authentication |
+| `/llms/<topic>.txt` | Task guides for search, each share type and Inbox |
 
 ## Share API
 
@@ -158,7 +159,16 @@ Open `/admin/settings` using the gear beside Sign out to copy the randomly gener
 links. `/llms.txt` documents the API for AI agents — export the key as `SHAREIT_KEY` where
 the agent runs and point it at that URL, and it can share on your behalf.
 
+Admin Settings offers copyable installation commands for Codex, Claude Code, Grok Build, Antigravity and GitHub Copilot and a public download at
+`/skills/shareit/SKILL.md`. The skill reads the live guide and contains no credentials.
+
 ### Plans
+
+The share key grants access to **all plans**, including password-protected originals.
+`GET /api/plans` returns paginated metadata. Filter with `q` (title or slug), `tag`, `from`
+and `to` (inclusive UTC dates of the last HTML update), and `page` (starting at 1).
+GET the returned `updateUrl` to download the original HTML. JSON POST and PATCH accept
+private `tags` arrays. PATCH replaces the set, while PUT preserves it.
 
 The request body is the raw HTML document.
 
@@ -206,7 +216,7 @@ Agents can POST JSON such as `{"html":"<h1>Draft</h1>","generatePassword":true}`
 `/api/plans` for protection from the first request. PATCH the returned `updateUrl` with
 `{"password":"your new password"}`, `{"generatePassword":true}`, or `{"password":null}`
 to set, regenerate, or remove protection. POST and PATCH return `passwordProtected`.
-Generated passwords appear once in `generatedPassword`. See [the agent guide](src/assets/llms.txt).
+Generated passwords appear once in `generatedPassword`. See [the agent guide](src/assets/llms/plans.txt).
 
 **Dynamic plans** run Claude artifacts that store data with `claude.use("db")`. Turn one on with
 **Dynamic** in Admin → Plans, `"dynamic": true` in the POST JSON, or PATCH `{"dynamic": true}`.
@@ -246,7 +256,7 @@ JSON in, JSON out. Option and description content is Markdown or HTML.
 
 `PATCH` with `options` replaces the list: pass `{ "id", "content" }` for options to
 keep (and keep their votes), plain strings for new ones. Full examples are in
-[`src/assets/llms.txt`](src/assets/llms.txt).
+[`src/assets/llms/polls.txt`](src/assets/llms/polls.txt).
 
 ### Albums
 
@@ -315,7 +325,7 @@ public `url` and an `expired` flag; expired shares 404 publicly but stay readabl
 Uploads default to a 100 MiB limit, set in bytes with `FILE_MAX_BYTES`. Short-link slugs can't
 shadow app routes (`admin`, `api`, `login`, `logout`, `inbox`, `static`). Public file downloads
 are sandboxed, so an uploaded HTML or SVG file can't run script on the site's origin. Examples are
-in [`src/assets/llms.txt`](src/assets/llms.txt); [`src/share-api.test.ts`](src/share-api.test.ts)
+in [the task guides](src/assets/llms/); [`src/share-api.test.ts`](src/share-api.test.ts)
 covers the contract.
 
 ## Production

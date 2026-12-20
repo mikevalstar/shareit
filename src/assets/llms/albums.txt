@@ -1,0 +1,92 @@
+# Albums
+
+[Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
+
+An album is served at `{{SITE_URL}}/a/<slug>`; share that URL. Every photo also has its own page,
+`{{SITE_URL}}/a/<slug>/<photoId>`, for sharing a single picture. Visitors can download each original
+or the whole album as a zip. Originals are kept exactly as uploaded, EXIF and GPS included, and the
+photo page shows the camera details. Strip sensitive metadata from copies before uploading if needed.
+A single-photo link also gives access to the album. Use a separate album to share just one picture.
+The full ZIP is at `{{SITE_URL}}/a/<slug>/download.zip` while the album is live.
+
+Titles must be nonblank and at most 200 characters. Descriptions allow up to 10,000 characters. Changing a slug breaks existing links.
+
+Fields (JSON):
+
+- `title` (string, required).
+- `description` (string or null) — Markdown or HTML shown above the grid.
+- `slug` (string) — custom URL part, letters/numbers/`-`/`_`, max 40. Random if omitted.
+- `expiresAt` (ISO 8601 with offset, or null) — after this the album is gone publicly. `null` = never.
+
+Create — response is `201` with the album (no photos yet):
+
+```bash
+curl --fail-with-body -X POST \
+  -H "X-Share-Key: $SHAREIT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "title": "Fall colours, Oct 17", "slug": "fall-2026" }' \
+  {{SITE_URL}}/api/albums
+```
+
+Upload photos — **one photo per request**, multipart field `file`. Keep each request under
+100 MB including multipart overhead. JPEG, PNG, WebP, AVIF, and TIFF work; RAW files (NEF, CR3, ARW, DNG…) are rejected with `415`.
+Each upload takes about a second while the server makes the viewing sizes; run a few at a time
+(3–4 in parallel is fine), not hundreds at once. Response is `201` with the photo.
+
+```bash
+for f in ~/Pictures/export/*.jpg; do
+  curl --fail-with-body -sS -X POST \
+    -H "X-Share-Key: $SHAREIT_KEY" \
+    -F "file=@$f" \
+    {{SITE_URL}}/api/albums/fall-2026/photos || break
+done
+```
+
+Album response shape (create, read, and update all return this):
+
+```json
+{
+  "id": "…",
+  "slug": "fall-2026",
+  "title": "Fall colours, Oct 17",
+  "description": null,
+  "expiresAt": null,
+  "manualOrder": false,
+  "url": "{{SITE_URL}}/a/fall-2026",
+  "apiUrl": "{{SITE_URL}}/api/albums/fall-2026",
+  "uploadUrl": "{{SITE_URL}}/api/albums/fall-2026/photos",
+  "createdAt": "2026-10-21T14:03:00.000Z",
+  "photos": [
+    {
+      "id": "ph1…",
+      "filename": "DSC_4358.jpg",
+      "width": 6048,
+      "height": 4032,
+      "size": 12589510,
+      "takenAt": "2026-10-17T15:11:36.000Z",
+      "url": "{{SITE_URL}}/a/fall-2026/ph1…",
+      "originalUrl": "{{SITE_URL}}/a/fall-2026/ph1…/original"
+    }
+  ]
+}
+```
+
+After uploading, GET the album and verify the intended photos are present before sharing.
+If a request fails or times out, check what arrived before retrying to avoid duplicates.
+Report any missing photos. Check `expiresAt` because the API can still read expired albums.
+
+Photos are in display order: capture time (EXIF), oldest first, unless the order was set by hand.
+
+Read: `GET {{SITE_URL}}/api/albums/<slug>`. List all albums: `GET {{SITE_URL}}/api/albums` (slug,
+title, photoCount, url, apiUrl, createdAt for each).
+
+Update: `PATCH {{SITE_URL}}/api/albums/<slug>` with only the fields to change. `order` is an array of
+photo ids for a manual order (every photo in the album, each once); `"order": null` goes back to
+capture order.
+
+Delete a photo: `DELETE {{SITE_URL}}/api/albums/<slug>/photos/<photoId>` → `200 { "deleted": true }`.
+Deleting whole albums is only possible from the admin UI.
+
+- Upload the edited exports (JPEG), never the RAW files that often sit next to them.
+
+Expired albums stay readable through the API. PATCH expiresAt to the current time to hide an album or null to restore it.

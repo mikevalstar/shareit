@@ -229,7 +229,7 @@ filePublic.get("/f/:slug", async (c) => {
 });
 
 // ─── API (X-Share-Key) ──────────────────────────────────────────────────────
-// Contract documented for agents in src/assets/llms.txt — keep the two in sync.
+// Contract documented for agents in src/assets/llms/files.txt — keep the two in sync.
 
 export const fileApi = new Hono();
 

@@ -24,12 +24,33 @@ app.use(
 
 app.get("/", async (c) => c.html(<Home authed={await isAuthed(c)} />));
 
-/* Agent-facing API guide; it never contains the share key itself. */
-const llmsTxt = (await Bun.file(new URL("./assets/llms.txt", import.meta.url)).text()).replaceAll(
-  "{{SITE_URL}}",
-  siteUrl,
-);
-app.get("/llms.txt", (c) => c.text(llmsTxt));
+// Register only the published guides. No request path is used to read from disk.
+async function agentAsset(file: string) {
+  const template = await Bun.file(new URL(`./assets/${file}`, import.meta.url)).text();
+  return template.replaceAll("{{SITE_URL}}", () => siteUrl);
+}
+
+const guides = [
+  "search",
+  "plans",
+  "polls",
+  "albums",
+  "sites",
+  "files",
+  "snippets",
+  "links",
+  "inbox",
+];
+for (const file of ["llms.txt", ...guides.map((name) => `llms/${name}.txt`)]) {
+  const guide = await agentAsset(file);
+  app.get(`/${file}`, (c) => c.text(guide, 200, { "Content-Type": "text/plain; charset=utf-8" }));
+}
+
+const skill = await agentAsset("SKILL.md");
+app.get("/skills/shareit/SKILL.md", (c) => {
+  c.header("Content-Disposition", 'attachment; filename="SKILL.md"');
+  return c.text(skill);
+});
 
 app.get("/login", (c) => c.html(<Login />));
 app.post("/login", async (c) => {

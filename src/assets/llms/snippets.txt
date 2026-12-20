@@ -1,0 +1,61 @@
+# Snippets
+
+[Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
+
+A snippet is one or more text files shown with syntax highlighting at `{{SITE_URL}}/s/<slug>`;
+share that URL. Visitors can copy each file. JSON in, JSON out.
+
+Fields:
+
+- `files` (array, required, 1–50) — each `{ "filename", "language", "content" }`. `content` is
+  required and nonblank (max 1,000,000 characters). `filename` defaults to `file-<n>.txt`.
+  `language` is a Shiki id such as `ts`, `python`, `bash`, `json`, `sql`; unknown or missing means
+  plain text.
+- `title` (string or null, max 200) and `description` (plain text or null, max 10,000).
+- `slug` (string) — letters/numbers/`-`/`_`, max 40. Random if omitted.
+- `expiresAt` (ISO 8601 with offset, or null) — after this the snippet is gone publicly.
+
+Create — response is `201` with the snippet:
+
+```bash
+jq -n --rawfile code src/main.py \
+  '{ title: "Retry helper", files: [{ filename: "main.py", language: "python", content: $code }] }' |
+  curl --fail-with-body -sS -X POST \
+    -H "X-Share-Key: $SHAREIT_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary @- \
+    {{SITE_URL}}/api/snippets
+```
+
+Snippet response shape (create, read, and update all return this):
+
+```json
+{
+  "id": "…",
+  "slug": "Xk3m9Qp",
+  "title": "Retry helper",
+  "description": null,
+  "expiresAt": null,
+  "expired": false,
+  "url": "{{SITE_URL}}/s/Xk3m9Qp",
+  "apiUrl": "{{SITE_URL}}/api/snippets/Xk3m9Qp",
+  "createdAt": "2026-12-12T15:00:00.000Z",
+  "files": [{ "filename": "main.py", "language": "python", "content": "…" }]
+}
+```
+
+Read: `GET {{SITE_URL}}/api/snippets/<slug>`. List all snippets: `GET {{SITE_URL}}/api/snippets`
+(slug, title, expiresAt, expired, url, apiUrl, createdAt for each).
+
+Update: `PATCH {{SITE_URL}}/api/snippets/<slug>` with only the fields to change. `files` replaces
+the whole list, in order; leave it out to keep the current files. The URL stays the same unless
+you change `slug`.
+
+- Build snippet JSON with `jq --rawfile` (as above) rather than pasting code into a shell string;
+  it handles quotes, newlines, and `$` safely.
+
+## Expiry
+
+Expired shares return 404 publicly but remain available through the API with `expired: true`.
+PATCH `expiresAt` to the current time to hide a share or `null` to restore it. Expiry retains
+the underlying data. There is no permanent delete action for this type.

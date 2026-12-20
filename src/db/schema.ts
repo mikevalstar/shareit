@@ -92,6 +92,7 @@ export const plans = sqliteTable(
     id: text("id").primaryKey(),
     slug: text("slug").notNull().unique(),
     title: text("title").notNull(),
+    tags: text("tags", { mode: "json" }).$type<string[]>().notNull().default([]),
     passwordHash: text("password_hash"),
     dataSecret: text("data_secret"),
     dynamic: integer("dynamic", { mode: "boolean" }).notNull().default(false),

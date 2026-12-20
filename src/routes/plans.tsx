@@ -1,15 +1,16 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { z } from "zod";
 import { db, schema } from "@/db";
 import { eventStatsForKind } from "@/lib/analytics";
 import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newPlanSlug } from "@/lib/ids";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import {
   cleanupPlanState,
   DbError,
@@ -70,16 +71,33 @@ function slugFromFilename(filename: string): string | null {
 }
 
 const invalidOptions =
-  "Optional dynamic: true|false, plus at most one of: a nonblank, single-line password up to 256 characters, password: null, or generatePassword: true";
+  "Optional tags (up to 32 names of 1–64 characters), dynamic: true|false, plus at most one of: a nonblank, single-line password up to 256 characters, password: null, or generatePassword: true";
 
-/* JSON options shared by POST and PATCH: `dynamic`, and the password change when one is given. */
-function planOptions(raw: unknown): { dynamic?: boolean; change?: PasswordChange } | null {
+const tagName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[^\r\n]+$/)
+  .toLowerCase();
+const planTags = z
+  .array(tagName)
+  .max(32)
+  .transform((values) => [...new Set(values)])
+  .optional();
+
+function planOptions(
+  raw: unknown,
+): { dynamic?: boolean; tags?: string[]; change?: PasswordChange } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const { dynamic, ...rest } = raw as Record<string, unknown>;
+  const { dynamic, tags, ...rest } = raw as Record<string, unknown>;
   if (dynamic !== undefined && typeof dynamic !== "boolean") return null;
-  if (Object.keys(rest).length === 0) return { dynamic };
+  const parsed = planTags.safeParse(tags);
+  if (!parsed.success) return null;
+  const options = { dynamic, tags: parsed.data };
+  if (Object.keys(rest).length === 0) return options;
   const change = passwordChange.safeParse(rest);
-  return change.success ? { dynamic, change: change.data } : null;
+  return change.success ? { ...options, change: change.data } : null;
 }
 
 const dataUrl = (slug: string) => `${siteUrl}/p/${slug}/api`;
@@ -119,6 +137,91 @@ async function readPlanBody(c: Context, creating = false) {
 
 export const planApi = new Hono();
 
+function listPlans(c: Context, filters: { from?: string; to?: string; tag?: string } = {}) {
+  const pq = readPageQuery(c);
+  const { from, to, tag } = filters;
+  const { title, slug, updatedAt, tags } = schema.plans;
+  const where = and(
+    pq.q
+      ? sql`(instr(lower(${title}), lower(${pq.q})) > 0 or instr(lower(${slug}), lower(${pq.q})) > 0)`
+      : undefined,
+    tag ? sql`exists (select 1 from json_each(${tags}) where value = ${tag})` : undefined,
+    from ? gte(updatedAt, new Date(from)) : undefined,
+    to ? lt(updatedAt, new Date(Date.parse(to) + 86400000)) : undefined,
+  );
+  const total =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.plans)
+      .where(where)
+      .get()?.n ?? 0;
+  const all = db
+    .select()
+    .from(schema.plans)
+    .where(where)
+    .orderBy(desc(schema.plans.updatedAt), desc(schema.plans.id))
+    .limit(pq.limit)
+    .offset(pq.offset)
+    .all();
+  return { pq, total, all };
+}
+
+const planFilters = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  tag: tagName.optional(),
+  page: z
+    .string()
+    .regex(/^[1-9][0-9]*$/)
+    .transform(Number)
+    .pipe(z.number().max(2147483647))
+    .optional(),
+});
+
+planApi.get("/plans", (c) => {
+  c.header("Cache-Control", "no-store");
+  const filters = planFilters.safeParse(c.req.query());
+  if (
+    !filters.success ||
+    (filters.data.from && filters.data.to && filters.data.from > filters.data.to)
+  )
+    return c.json(
+      { error: "Expected a positive page, a tag or an ordered YYYY-MM-DD date range" },
+      400,
+    );
+  const { pq, total, all } = listPlans(c, filters.data);
+  return c.json({
+    page: pq.page,
+    pageSize: pq.limit,
+    total,
+    plans: all.map(({ slug, title, size, tags, dynamic, passwordHash, createdAt, updatedAt }) => ({
+      slug,
+      title,
+      size,
+      tags,
+      dynamic,
+      passwordProtected: !!passwordHash,
+      createdAt,
+      updatedAt,
+      url: fullUrl("plan", slug),
+      updateUrl: `${siteUrl}/api/plans/${slug}.html`,
+    })),
+  });
+});
+
+planApi.get("/plans/:filename", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const slug = slugFromFilename(c.req.param("filename"));
+  if (!slug) return c.json({ error: "Invalid plan filename" }, 400);
+  const row = db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
+  if (!row || !(await Bun.file(row.storagePath).exists()))
+    return c.json({ error: "Plan not found" }, 404);
+  c.header("Content-Disposition", `attachment; filename="${slug}.html"`);
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Content-Type", "application/octet-stream");
+  return c.body(Bun.file(row.storagePath).stream());
+});
+
 planApi.post("/plans", async (c) => {
   const body = await readPlanBody(c, true);
   if ("error" in body) return c.json({ error: body.error }, body.status);
@@ -140,6 +243,7 @@ planApi.post("/plans", async (c) => {
       id,
       slug,
       title: titleFromHtml(body.html, slug),
+      tags: body.options.tags,
       size: body.bytes.byteLength,
       storagePath,
       dataSecret: body.options.dynamic ? newId() : null,
@@ -192,15 +296,24 @@ planApi.patch("/plans/:filename", async (c) => {
   const slug = slugFromFilename(c.req.param("filename"));
   if (!slug) return c.json({ error: "Invalid plan filename" }, 400);
   const options = planOptions(await c.req.json().catch(() => null));
-  if (!options || (options.dynamic === undefined && !options.change)) {
+  if (
+    !options ||
+    (options.dynamic === undefined && options.tags === undefined && !options.change)
+  ) {
     return c.json({ error: invalidOptions }, 400);
   }
   const { passwordHash, generatedPassword } = options.change
     ? await preparePassword(options.change)
     : { passwordHash: undefined, generatedPassword: undefined };
+  const accessChanged = options.dynamic !== undefined || !!options.change;
   const result = db
     .update(schema.plans)
-    .set({ passwordHash, dynamic: options.dynamic, dataSecret: newId() })
+    .set({
+      passwordHash,
+      dynamic: options.dynamic,
+      tags: options.tags,
+      dataSecret: accessChanged ? newId() : undefined,
+    })
     .where(eq(schema.plans.slug, slug))
     .returning({
       id: schema.plans.id,
@@ -209,7 +322,7 @@ planApi.patch("/plans/:filename", async (c) => {
     })
     .get();
   if (!result) return c.json({ error: "Plan not found" }, 404);
-  revokeStreams(result.id);
+  if (accessChanged) revokeStreams(result.id);
   c.header("Cache-Control", "no-store");
   return c.json({
     slug,
@@ -226,24 +339,7 @@ plansAdmin.use("*", requireAuth);
 
 plansAdmin.get("/plans", (c) => {
   c.header("Cache-Control", "no-store");
-  const pq = readPageQuery(c);
-  const where = pq.q
-    ? or(like(schema.plans.slug, likePattern(pq.q)), like(schema.plans.title, likePattern(pq.q)))
-    : undefined;
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.plans)
-      .where(where)
-      .get()?.n ?? 0;
-  const all = db
-    .select()
-    .from(schema.plans)
-    .where(where)
-    .orderBy(desc(schema.plans.updatedAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
+  const { pq, total, all } = listPlans(c);
   const now = new Date();
   const stats = eventStatsForKind(
     "plan",
