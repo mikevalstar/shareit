@@ -268,6 +268,18 @@ export const Dashboard: FC<{
             );
           })}
         </div>
+        <div
+          id="tag-preview"
+          role="tooltip"
+          hidden
+          class="absolute z-40 w-max max-w-[min(18rem,calc(100vw-2rem))] py-2 text-xs text-white transition-[opacity,scale] duration-150 starting:scale-95 starting:opacity-0"
+        >
+          <div class="rounded-xl bg-text p-2 shadow-lg">
+            <ul class="peer flex max-h-[30dvh] flex-wrap gap-1.5 overflow-y-auto overscroll-contain empty:hidden [&>li]:bg-white/12 [&>li]:py-1 [&>li]:text-white [&_svg]:text-blue-200" />
+            <span class="hidden px-1 font-medium peer-empty:block">No tags yet</span>
+          </div>
+          <span class="absolute bottom-1 left-(--arrow) size-2.5 -translate-x-1/2 rotate-45 rounded-xs bg-text in-data-below:top-1" />
+        </div>
         {items.length === 0 && (
           <EmptyState title={meta.q ? "No matches" : "Nothing here yet"}>
             {meta.q

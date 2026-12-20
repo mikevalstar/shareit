@@ -6,6 +6,66 @@
   let row;
   let controller;
 
+  const preview = document.getElementById("tag-preview");
+  if (preview) {
+    const list = preview.querySelector("ul");
+    const header = document.querySelector("body > header");
+    let trigger;
+
+    function hide() {
+      if (!trigger) return;
+      preview.hidden = true;
+      trigger.title = trigger.getAttribute("aria-label");
+      trigger.removeAttribute("aria-describedby");
+      trigger = null;
+    }
+
+    function show(button) {
+      if (!button.closest(".share-grid") || trigger === button || dialog.open) return;
+      hide();
+      trigger = button;
+      button.removeAttribute("title");
+      // The editor replaces the row's labels after each save.
+      const labels = button.closest(".share-row").querySelector("[data-tag-labels]");
+      list.replaceChildren(...labels.cloneNode(true).children);
+      preview.hidden = false;
+      list.scrollTop = 0;
+      button.setAttribute("aria-describedby", preview.id);
+
+      const rect = button.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const width = preview.offsetWidth;
+      const right = document.documentElement.clientWidth - 16;
+      const left = Math.max(16, Math.min(center - width / 2, right - width));
+      const below = rect.top < preview.offsetHeight + (header?.offsetHeight ?? 0);
+      preview.toggleAttribute("data-below", below);
+      preview.style.setProperty("--arrow", center - left + "px");
+      preview.style.left = left + "px";
+      preview.style.top = scrollY + (below ? rect.bottom : rect.top - preview.offsetHeight) + "px";
+    }
+
+    for (const button of document.querySelectorAll("#recent-shares [data-item-tags]")) {
+      button.addEventListener("pointerenter", (event) => {
+        if (event.pointerType !== "touch") show(button);
+      });
+      button.addEventListener("focus", () => {
+        if (button.matches(":focus-visible")) show(button);
+      });
+      button.addEventListener("pointerleave", (event) => {
+        if (trigger === button && !preview.contains(event.relatedTarget)) hide();
+      });
+      button.addEventListener("blur", hide);
+      button.addEventListener("click", hide);
+    }
+    preview.addEventListener("pointerleave", (event) => {
+      if (!trigger?.contains(event.relatedTarget)) hide();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hide();
+    });
+    window.addEventListener("resize", hide);
+  }
+
   async function load(body) {
     controller?.abort();
     controller = new AbortController();
