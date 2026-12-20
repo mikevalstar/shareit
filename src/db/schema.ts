@@ -256,7 +256,18 @@ export const sessions = sqliteTable("sessions", {
   createdAt: ts(),
 });
 
+export const tagGroups = sqliteTable("tag_groups", {
+  icon: text("icon"),
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull().unique(),
+  color: text("color").notNull(),
+  position: integer("position").notNull(),
+});
+
 export const tags = sqliteTable("tags", {
+  icon: text("icon"),
+  groupId: integer("group_id").references(() => tagGroups.id, { onDelete: "set null" }),
+  favorite: integer("favorite", { mode: "boolean" }).notNull().default(false),
   name: text("name").primaryKey(),
 });
 

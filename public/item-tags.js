@@ -46,6 +46,16 @@
     load();
   });
   dialog.addEventListener("close", () => controller?.abort());
+  editor.addEventListener("input", (event) => {
+    const query = event.target.value.trim().toLowerCase();
+    for (const section of editor.querySelectorAll("[data-picker]")) {
+      const match = section.dataset.picker.toLowerCase().includes(query);
+      for (const button of section.querySelectorAll("button"))
+        button.hidden = !match && !button.value.includes(query);
+      section.hidden = !section.querySelector("button:not([hidden])");
+      section.parentElement.scrollTop = 0;
+    }
+  });
   editor.addEventListener("submit", (event) => {
     event.preventDefault();
     const data = new FormData(event.target, event.submitter);

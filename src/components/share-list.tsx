@@ -4,9 +4,9 @@ import { formatNumber, timeAgo } from "@/lib/format";
 import { Flight } from "./brand-mark";
 import { EyeIcon } from "./icons";
 
-import { tagsForRows } from "@/lib/tags";
+import { tagsForRows, type TagLabel } from "@/lib/tags";
 
-const ListTags = createContext(new Map<string, string[]>());
+const ListTags = createContext(new Map<string, TagLabel[]>());
 
 export const ShareList: FC<PropsWithChildren<{ rows?: { id: string }[] }>> = ({
   children,
@@ -84,7 +84,7 @@ export const ShareRow: FC<ShareRowProps> = ({
     {badge}
     <div class="min-w-0">
       {body}
-      <TagLabels names={useContext(ListTags).get(tags.kind + ":" + tags.id) ?? []} />
+      <TagLabels labels={useContext(ListTags).get(tags.kind + ":" + tags.id) ?? []} />
     </div>
     <div class="share-details col-span-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[56rem]:col-auto sm:gap-x-4 lg:gap-x-7">
       <div class="share-stats flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-muted tabular-nums sm:justify-end lg:gap-x-7">

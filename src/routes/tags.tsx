@@ -3,12 +3,22 @@ import { Hono } from "hono";
 import { db } from "@/db";
 import { requireAuth } from "@/lib/auth";
 
-import { assign, assigned, catalog, resources, tagList, tagName, type Resource } from "@/lib/tags";
+import {
+  assign,
+  assigned,
+  catalog,
+  groups,
+  library,
+  resources,
+  tagList,
+  tagName,
+  type Resource,
+} from "@/lib/tags";
 import { Button } from "@/components/button";
+import { TagIcon, IconChoices, validIcon } from "@/components/tag-icon";
 import { TagLabels } from "@/components/item-tags";
 import { Input } from "@/components/input";
-import { PageHero } from "@/components/page-hero";
-import { CreateBar } from "@/components/share-list";
+import { TagManager, TagPicker, TaggedItems } from "@/views/pages/tags";
 import { Layout } from "@/views/layout";
 
 export const tagsApi = new Hono();
@@ -43,122 +53,128 @@ tagsApi.on(["GET", "POST"], "/tags/:kind/:slug", async (c) => {
 
 export const tagsAdmin = new Hono();
 tagsAdmin.use("*", requireAuth);
+tagsAdmin.get("/tags/icons", (c) => {
+  const page = Number(c.req.query("page") ?? 0);
+  if (!Number.isSafeInteger(page) || page < 0) return c.text("Invalid page.", 400);
+  return c.html(<IconChoices query={c.req.query("q") ?? ""} page={page} />);
+});
 tagsAdmin.get("/tags", (c) => {
   c.header("Cache-Control", "private, no-store");
-  const all = catalog();
-  const query = c.req.query("q")?.trim().toLowerCase() ?? "";
-  const visible = all.filter((t) => t.name.includes(query));
-  const selected = all.find((t) => t.name === c.req.query("tag"))?.name;
+  const all = library();
+  const sections = groups();
+  const selected = all.find((t) => t.name === c.req.query("tag"));
+  const filter = c.req.query("group");
+  const group = sections.find((g) => String(g.id) === filter);
+  const items = c.req.query("items");
+  if (items !== undefined) {
+    const tag = all.find((t) => t.name === items);
+    if (!tag && (items || (!group && filter !== "0"))) return c.notFound();
+    const rows = db.all<Resource & { albumSlug: string }>(sql`
+      select r.*,a.slug albumSlug from ${resources} r
+      left join photos p on r.kind='photos' and p.id=r.id left join albums a on a.id=p.album_id
+      where exists(select 1 from resource_tags rt join tags t on t.name=rt.tag
+        where rt.resource=r.id and rt.kind=r.kind and rt.source!='dismissed'
+        and ${tag ? sql`t.name=${tag.name}` : sql`t.group_id is ${group?.id ?? null}`})
+      order by r.created_at desc`);
+    return c.html(
+      <Layout authed active="tags" title="Tagged items">
+        <TaggedItems rows={rows} title={tag?.name ?? group?.name ?? "Uncategorized"} />
+      </Layout>,
+    );
+  }
+  const counts = db.all<{ id: number; total: number }>(sql`
+    select coalesce(group_id,0) id, count(*) total from (
+      select distinct group_id,kind,resource from resource_tags join tags on tag=name
+      where source!='dismissed'
+    ) group by group_id`);
   return c.html(
     <Layout authed active="tags" title="Tags">
-      <PageHero
-        title="Tags"
-        lede="Select a tag to manage it. Counts show how many items use each tag."
+      <TagManager
+        all={all}
+        sections={sections}
+        counts={new Map(counts.map((row) => [row.id, row.total]))}
+        selected={selected}
+        query={c.req.query("q") ?? ""}
       />
-      <CreateBar>
-        <div class="grid gap-3 md:grid-cols-2 md:gap-6">
-          <form method="post" class="grid min-w-0 grid-cols-[1fr_auto] gap-2" action="/admin/tags">
-            <Input name="name" required maxlength="64" placeholder="New tag" aria-label="New tag" />
-            <Button type="submit" name="action" value="create">
-              Create
-            </Button>
-          </form>
-          <form class="grid min-w-0 grid-cols-[1fr_auto] gap-2" action="/admin/tags" method="get">
-            <Input
-              name="q"
-              type="search"
-              value={query}
-              placeholder={`Search ${all.length} tags`}
-              aria-label="Search tags"
-            />
-            <Button type="submit" variant="ghost">
-              Search
-            </Button>
-          </form>
-        </div>
-        <datalist id="tag-names">
-          {all.map((t) => (
-            <option value={t.name} />
-          ))}
-        </datalist>
-        {selected && (
-          <form
-            method="post"
-            action="/admin/tags"
-            class="mt-5 grid items-center gap-3 border-t border-border pt-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
-          >
-            <input type="hidden" name="tag" value={selected} />
-            <strong>{selected}</strong>
-            <div class="min-w-0 flex-1">
-              <Input
-                name="name"
-                maxlength="64"
-                list="tag-names"
-                placeholder="New or existing name"
-                aria-label="New or existing name"
-              />
-            </div>
-            <div class="flex flex-wrap gap-2 [&>button]:px-3">
-              <Button type="submit" name="action" value="rename" variant="ghost">
-                Rename
-              </Button>
-              <Button
-                type="submit"
-                name="action"
-                value="merge"
-                variant="ghost"
-                onclick="return confirm('Merge this tag into the selected existing tag everywhere?')"
-              >
-                Merge
-              </Button>
-              <Button
-                type="submit"
-                name="action"
-                value="delete"
-                variant="danger"
-                onclick="return confirm('Delete this tag from all shares?')"
-              >
-                Delete
-              </Button>
-            </div>
-          </form>
-        )}
-        <div class="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-5">
-          {(selected || query) && (
-            <a href="/admin/tags" class="text-sm font-semibold text-primary">
-              All tags
-            </a>
-          )}
-          {!visible.length && <p class="text-sm text-text-muted">No matching tags.</p>}
-          {visible.map((t) => (
-            <a
-              class={`max-w-full rounded-full px-3 py-1 text-sm hover:ring-1 hover:ring-primary ${selected === t.name ? "bg-primary text-white" : "bg-muted-bg"}`}
-              href={
-                "/admin/tags?" +
-                new URLSearchParams({ tag: t.name, ...(query ? { q: query } : {}) })
-              }
-            >
-              {t.name} · {t.uses}
-            </a>
-          ))}
-        </div>
-      </CreateBar>
     </Layout>,
   );
+});
+
+tagsAdmin.post("/tags/groups", async (c) => {
+  const f = await c.req.parseBody();
+  if (!validIcon(f.icon)) return c.text("Unknown icon.", 400);
+  const list = groups();
+  const group = list.find((g) => String(g.id) === f.id);
+  const icon = f.icon || group?.icon || "folder";
+  if (f.id && !group) return c.text("Group no longer exists.", 400);
+  if (f.action !== "save" && !(group && f.action === "delete"))
+    return c.text("Invalid group action.", 400);
+  if (group && f.action === "delete") {
+    db.run(sql`delete from tag_groups where id=${group.id}`);
+  } else {
+    const name = typeof f.name === "string" ? f.name.trim() : "";
+    const color = typeof f.color === "string" ? f.color : "";
+    if (!name || name.length > 64 || !/^#[0-9a-f]{6}$/i.test(color))
+      return c.text("Choose a name and color.", 400);
+    if (
+      name.toLowerCase() === "uncategorized" ||
+      list.some((g) => g.id !== group?.id && g.name.toLowerCase() === name.toLowerCase())
+    )
+      return c.text("That group name is already in use.", 400);
+    const order = list.filter((g) => g.id !== group?.id).map((g) => g.id);
+    const position = Number(f.position);
+    if (!Number.isInteger(position) || position < 0 || position > order.length)
+      return c.text("Invalid position.", 400);
+    db.transaction(() => {
+      if (group)
+        db.run(
+          sql`update tag_groups set name=${name},icon=${icon},color=${color} where id=${group.id}`,
+        );
+      const id =
+        group?.id ??
+        db.all<{ id: number }>(
+          sql`insert into tag_groups(name,icon,color,position) values(${name},${icon},${color},${position}) returning id`,
+        )[0]!.id;
+      order.splice(position, 0, id);
+      order.forEach((id, i) => db.run(sql`update tag_groups set position=${i} where id=${id}`));
+    });
+  }
+  return c.redirect("/admin/tags");
 });
 
 tagsAdmin.post("/tags", async (c) => {
   const f = await c.req.parseBody();
   const action = f.action;
   const home = "/admin/tags";
+  if (!validIcon(f.icon)) return c.text("Unknown icon.", 400);
   const old = typeof f.tag === "string" ? f.tag : "";
+  if (action === "favorite") {
+    db.run(sql`update tags set favorite=not favorite where name=${old}`);
+    return c.redirect(home);
+  }
+  const groupId = Number(f.groupId ?? 0);
+  if (groupId !== 0 && !groups().some((g) => g.id === groupId))
+    return c.text("Choose an existing group.", 400);
+  if (action === "move") {
+    const names = Array.isArray(f["tags[]"]) ? f["tags[]"] : [f["tags[]"]];
+    if (!names.every((n) => typeof n === "string")) return c.text("Select tags first.", 400);
+    db.run(sql`update tags set group_id=${groupId || null} where name in ${names}`);
+    return c.redirect(home);
+  }
   if (action === "delete") db.run(sql`delete from tags where name=${old}`);
   else {
     const parsed = tagName.safeParse(f.name);
     if (!parsed.success) return c.text("Enter a tag name.", 400);
     const name = parsed.data;
     const exists = db.get(sql`select name from tags where name=${name}`);
-    if (action === "create") db.run(sql`insert or ignore into tags(name) values(${name})`);
+    if (action === "create" && !exists)
+      db.run(
+        sql`insert into tags(name,icon,group_id) values(${name},${f.icon || null},${groupId || null})`,
+      );
+    else if (action === "save" && (!exists || name === old))
+      db.run(
+        sql`update tags set name=${name},icon=${f.icon || null},group_id=${groupId || null} where name=${old}`,
+      );
     else if (action === "rename" && !exists)
       db.run(sql`update tags set name=${name} where name=${old}`);
     else if (action === "merge" && exists && old !== name)
@@ -168,6 +184,7 @@ tagsAdmin.post("/tags", async (c) => {
         db.run(sql`delete from tags where name=${old}`);
       });
     else return c.text("Rename to an unused name or merge into another existing tag.", 400);
+    if (action === "save" || action === "create") return c.redirect(home);
     return c.redirect(home + "?tag=" + encodeURIComponent(name));
   }
   return c.redirect(home);
@@ -205,14 +222,16 @@ tagsAdmin.on(["GET", "POST"], "/item-tags/:kind/:id", async (c) => {
       assign(kind, id, [name.data], "manual");
     } else if (action !== "refresh") return c.text("Invalid action", 400);
   }
-  const tags = assigned(kind, id);
+  const all = library();
+  const byName = new Map(all.map((t) => [t.name, t.resolvedIcon]));
+  const tags = assigned(kind, id).map((t) => ({ ...t, icon: byName.get(t.tag) ?? null }));
   const job = db.all<{ status: string }>(
     sql`select status from tag_jobs where kind=${kind} and resource=${id}`,
   )[0];
   return c.html(
     <>
       <template data-labels>
-        <TagLabels names={tags.map((t) => t.tag)} />
+        <TagLabels labels={tags} />
       </template>
       <p class="mb-4 break-words text-sm text-text-muted">{row.title}</p>
       <form class="flex gap-2">
@@ -220,17 +239,10 @@ tagsAdmin.on(["GET", "POST"], "/item-tags/:kind/:id", async (c) => {
           name="name"
           required
           maxlength="64"
-          list="item-tag-options"
+          autocomplete="off"
           placeholder="Choose or create a tag"
           aria-label="Tag name"
         />
-        <datalist id="item-tag-options">
-          {catalog()
-            .filter((t) => !tags.some((a) => a.tag === t.name))
-            .map((t) => (
-              <option value={t.name} />
-            ))}
-        </datalist>
         <Button type="submit" name="action" value="add">
           Add
         </Button>
@@ -246,10 +258,12 @@ tagsAdmin.on(["GET", "POST"], "/item-tags/:kind/:id", async (c) => {
             title={`Remove ${t.tag}`}
             class="cursor-pointer break-all rounded-full bg-muted-bg px-3 py-1 text-sm hover:text-danger"
           >
-            {t.tag} <span class="text-xs text-text-muted">· {t.source}</span> ×
+            <TagIcon name={t.icon} /> {t.tag}{" "}
+            <span class="text-xs text-text-muted">· {t.source}</span> ×
           </button>
         ))}
       </form>
+      <TagPicker all={all.filter((t) => !tags.some((a) => a.tag === t.name))} sections={groups()} />
       {!row.restricted && process.env.AUTO_TAGS !== "off" && (
         <form class="flex items-center gap-2 border-t border-border pt-3">
           {job?.status === "pending" ? (

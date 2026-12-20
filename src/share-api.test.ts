@@ -88,6 +88,10 @@ test("new libraries start with 100 distinct tags", async () => {
   const tags = (await (await call("GET", "/api/tags")).json()) as { name: string }[];
   expect(new Set(tags.map((t) => t.name)).size).toBe(100);
   expect(tags.map((t) => t.name)).toContain("night-photography");
+  const { groups, library } = await import("@/lib/tags");
+  expect(groups().map((g) => library().filter((t) => t.groupId === g.id).length)).toEqual(
+    Array(10).fill(10),
+  );
 });
 
 test("admin Ollama status reports configured models and tolerates outages", async () => {
@@ -1566,6 +1570,59 @@ test("Files upload form accepts a manual description before image generation", a
   expect(result).not.toContain(">Generating description…");
 });
 
+test("admin tag groups preserve favorites and deduplicate filtered items", async () => {
+  const { groups, library } = await import("@/lib/tags");
+  const headers = { "X-Api-Key": "temporary-admin-test-key" };
+  const post = (path: string, data: Record<string, string>) =>
+    request("/admin/tags" + path, { method: "POST", headers, body: new URLSearchParams(data) });
+  const group = { action: "save", name: "Test collection", position: "0", color: "#123456" };
+  expect((await post("/groups", group)).status).toBe(302);
+  const id = String(groups()[0]!.id);
+  expect(groups()[0]?.name).toBe(group.name);
+  expect((await post("/groups", group)).status).toBe(400);
+  expect(
+    (await post("/groups", { ...group, id, position: "2", name: "Favorites test" })).status,
+  ).toBe(302);
+  expect(groups()[2]?.name).toBe("Favorites test");
+  const uploadResult = await request("/api/files", {
+    method: "POST",
+    headers: { "X-Share-Key": key, "X-Share-Tags": '["test-a","test-b"]' },
+    body: upload("group-example.txt", "demo", "text/plain"),
+  });
+  expect(uploadResult.ok).toBe(true);
+  await post("", { action: "favorite", tag: "test-a" });
+  const body = new URLSearchParams({ action: "move", groupId: id });
+  for (const tag of ["test-a", "test-b"]) body.append("tags[]", tag);
+  expect((await request("/admin/tags", { method: "POST", headers, body })).status).toBe(302);
+  expect(library().filter((t) => String(t.groupId) === id)).toHaveLength(2);
+  const edit = { action: "save", tag: "test-a", name: "test-a", groupId: id };
+  const iconOf = (name: string) => library().find((t) => t.name === name)?.resolvedIcon;
+  expect(iconOf("test-a")).toBe("folder");
+  expect((await post("", { ...edit, icon: "unknown-icon" })).status).toBe(400);
+  expect((await post("", { ...edit, icon: "rocket" })).status).toBe(302);
+  expect((await post("/groups", { ...group, id, icon: "camera" })).status).toBe(302);
+  expect(iconOf("test-a")).toBe("rocket");
+  expect(iconOf("test-b")).toBe("camera");
+  const filePage = await (await request("/admin/files?q=group-example", { headers })).text();
+  expect(filePage).toContain('data-icon-name="rocket"');
+  expect(filePage).toContain('data-icon-name="camera"');
+  expect((await post("", { ...edit, icon: "" })).status).toBe(302);
+  expect(iconOf("test-a")).toBe("camera");
+  expect((await request("/admin/tags/icons?q=coffee")).status).toBe(302);
+  const choices = await (await request("/admin/tags/icons?q=coffee", { headers })).text();
+  expect(choices).toContain('data-choice="coffee"');
+  const results = await (await request("/admin/tags?items=&group=" + id, { headers })).text();
+  expect(results.match(/group-example.txt/g)).toHaveLength(1);
+  expect((await post("/groups", { action: "delete", id })).status).toBe(302);
+  expect(library().find((t) => t.name === "test-a")).toMatchObject({
+    favorite: 1,
+    resolvedIcon: null,
+    groupId: null,
+    uses: 1,
+  });
+  expect((await post("", { action: "move", groupId: id, "tags[]": "test-a" })).status).toBe(400);
+});
+
 test("shared tags support uploads, admin corrections and Ollama regeneration", async () => {
   const { runTagJob } = await import("@/lib/tags");
   const { schema } = await import("@/db");
@@ -1608,7 +1665,9 @@ test("shared tags support uploads, admin corrections and Ollama regeneration", a
   for (const url of ["/admin/files?q=garden", "/admin?q=garden"]) {
     const html = await (await request(url, { headers })).text();
     expect(html).toContain(`data-item-tags="${editor}"`);
-    expect(html).toMatch(/<ul data-tag-labels[^>]*><li[^>]*>garden<\/li><\/ul>/);
+    expect(html).toMatch(
+      /<ul data-tag-labels[^>]*><li[^>]*><span[^>]*data-icon-name="tag".*?garden<\/li><\/ul>/,
+    );
     expect(html).toContain("in-[.share-grid]:hidden");
     expect(html).toContain('id="item-tags"');
   }

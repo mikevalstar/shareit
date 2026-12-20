@@ -195,12 +195,20 @@ Admin Settings offers copyable installation commands for Codex, Claude Code, Gro
 ### Private tags
 
 The [starter migration](drizzle/0013_starter_tags.sql) adds 100 topics once, without replacing
-custom tags. Ollama extracts keywords independently and only assigns existing tag names.
+custom tags. Ollama uses the groups of explicitly assigned tags for context and only assigns existing tag names.
 When nothing matches, it leaves the item without automatic tags. Admins and uploading agents
 can still create new tags. Deleting a starter tag removes it until explicitly recreated.
 
 Admin → Tags manages one vocabulary across all share types and Inbox. Select a tag to rename,
-merge or delete it everywhere. The counts show how many items use each tag. Use the tag
+merge or delete it everywhere. Star tags for quick access in the picker. Drag tags between
+groups or use Select to move several at once. Edit a group to change its color, name,
+Lucide icon or position. Tags inherit their group icon unless you choose a custom one.
+Choose Use group icon to reset a tag. Uncategorized tags default to the tag symbol.
+Deleting a group moves its tags to Uncategorized and keeps favorites intact.
+The group item count opens a list of distinct matching items. Select a tag and choose
+View tagged items to narrow the list. Group names and favorites stay out of the Share API.
+
+Use the tag
 button on a share, Inbox item or album photo to add or remove tags. Removing a tag suppresses
 that suggestion on future automatic runs.
 

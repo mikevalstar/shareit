@@ -1,4 +1,6 @@
 import type { FC } from "hono/jsx";
+import { TagIcon } from "./tag-icon";
+import type { TagLabel } from "@/lib/tags";
 import { Tag } from "lucide-static";
 import { staticUrl } from "@/lib/static-url";
 import { IconButton } from "./icon-button";
@@ -6,15 +8,16 @@ import { Icon, XIcon } from "./icons";
 
 const script = await staticUrl("item-tags.js");
 
-export const TagLabels: FC<{ names: string[] }> = ({ names }) => (
+export const TagLabels: FC<{ labels: TagLabel[] }> = ({ labels }) => (
   <ul
     data-tag-labels
     aria-label="Applied tags"
     class="mt-1.5 flex flex-wrap gap-1 empty:hidden in-[.share-grid]:hidden"
   >
-    {names.map((name) => (
-      <li class="max-w-full break-words rounded-full bg-primary-light/60 px-2 py-0.5 text-xs font-medium text-primary">
-        {name}
+    {labels.map(({ tag, icon }) => (
+      <li class="inline-flex items-center gap-1 max-w-full wrap-anywhere rounded-full bg-primary-light/60 px-2 py-0.5 text-xs font-medium text-primary">
+        <TagIcon name={icon} size={12} />
+        {tag}
       </li>
     ))}
   </ul>
