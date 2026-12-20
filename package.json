@@ -6,7 +6,8 @@
   "scripts": {
     "worktree:setup": "bun install --frozen-lockfile && bun run src/scripts/worktree.ts",
     "db:seed": "bun run src/scripts/seed.ts",
-    "dev": "concurrently -k -n css,app -c magenta,cyan \"bun run css:dev\" \"bun run --hot src/index.tsx\"",
+    "dev:login": "bun run src/dev/link.ts",
+    "dev": "concurrently -k -n css,app -c magenta,cyan \"bun run css:dev\" \"bun run --hot src/dev/server.tsx\"",
     "start": "bun run src/index.tsx",
     "build": "bun run css:build",
     "css:dev": "tailwindcss -i ./src/styles/app.css -o ./public/app.css --watch",

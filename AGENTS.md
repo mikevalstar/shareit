@@ -17,8 +17,7 @@ url=$(sed -n 's/^PUBLIC_URL=//p' .env)
 export AGENT_BROWSER_SESSION="shareit-${url##*:}"
 agent-browser open "$url/login"
 agent-browser snapshot -i
-agent-browser fill 'input[name=password]' "$(sed -n 's/^WORKTREE_PASSWORD=//p' .env)"
-agent-browser click 'button[type=submit]'
+agent-browser click 'form[action="/dev/login"] button'
 agent-browser wait --url '**/admin'
 agent-browser snapshot -i
 ```
@@ -29,7 +28,15 @@ Use `agent-browser set viewport 390 844` for mobile. Refresh snapshots after nav
 Try the seeded album at `/a/outdoors`, open poll at `/poll/trail`, closed poll at
 `/poll/lunch`, snippet at `/s/distance` or plan at `/p/weekend23456.html`.
 Keep credentials out of logs and screenshots. Close your session with `agent-browser close`
-and stop any server you started. Report what you tested and any gaps.
+and stop temporary test servers. Report what you tested and any gaps.
+
+For UI review in a local development worktree, leave its loopback `bun dev` server
+running and include a clickable **Preview changes** link in the final T3 reply.
+Run `bun run dev:login /admin/albums` immediately before replying, substituting the
+relevant local admin path. Use the whole URL including the fragment. It expires in
+15 minutes. Only share it in the local review conversation. Never put it in a commit,
+PR, issue, screenshot, deployed page or external message. If the app is running via
+`bun start`, use the normal login. Never enable development access for production.
 
 ## Commands
 

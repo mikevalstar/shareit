@@ -1,4 +1,4 @@
-import type { FC } from "hono/jsx";
+import type { FC, PropsWithChildren } from "hono/jsx";
 import { ArrowRight } from "lucide-static";
 import { Brand } from "@/components/brand-mark";
 import { Button } from "@/components/button";
@@ -8,7 +8,7 @@ import { Input } from "@/components/input";
 import { Label } from "@/components/label";
 import { Layout } from "@/views/layout";
 
-export const Login: FC<{ error?: string }> = ({ error }) => (
+export const Login: FC<PropsWithChildren<{ error?: string }>> = ({ error, children }) => (
   <Layout title="Sign in" scenic>
     <div class="mx-auto my-auto w-full max-w-[26rem] pt-8 pb-[16svh]">
       <div class="mb-7 flex justify-center">
@@ -39,6 +39,7 @@ export const Login: FC<{ error?: string }> = ({ error }) => (
           Sign in <Icon svg={ArrowRight} size={18} />
         </Button>
       </form>
+      {children}
     </div>
   </Layout>
 );

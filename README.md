@@ -57,8 +57,18 @@ the app and **Test** or `bun test` to run the suite.
 
 Setup installs locked dependencies, creates a private ignored `.env`, migrates
 `data/worktree.db`, seeds sample shares and builds CSS. The generated `PUBLIC_URL`
-uses a free loopback port. Sign in with `WORKTREE_PASSWORD` from that worktree’s
-`.env`. Keep that file local. Admin, voter and plan cookies use the port as a suffix.
+uses a free loopback port. In T3, open the running server from thread details, go to
+Sign in and choose **Sign in to development environment**. For password testing,
+use `WORKTREE_PASSWORD` from that worktree’s private `.env`.
+
+Run `bun run dev:login /admin/albums` for a 15-minute preview link to an admin page.
+Omit the path for the dashboard. The link starts a normal session, which persists
+after the link expires. Keep the entire URL private. Anyone with access to the
+local dev server can also use the quick-login button. Never expose it through a
+proxy or tunnel. Only `bun dev` in a configured development worktree provides
+these shortcuts. The `bun start` entry point has no preview or quick-login routes.
+
+Admin, voter and plan cookies use the port as a suffix.
 If the port is taken later, update both `PORT` and `PUBLIC_URL` before restarting.
 Background tagging and link screenshots start disabled.
 
