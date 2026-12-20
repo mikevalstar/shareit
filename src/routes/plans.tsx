@@ -1,7 +1,8 @@
+import { sharePage } from "@/lib/search";
 import { assign, assigned, tagName, tagList, uploadTags } from "@/lib/tags";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -335,7 +336,14 @@ plansAdmin.use("*", requireAuth);
 
 plansAdmin.get("/plans", (c) => {
   c.header("Cache-Control", "no-store");
-  const { pq, total, all } = listPlans(c);
+  const pq = readPageQuery(c);
+  const {
+    total,
+    rows: all,
+    error,
+  } = sharePage(pq, "plans", (ids) =>
+    db.select().from(schema.plans).where(inArray(schema.plans.id, ids)).all(),
+  );
   const now = new Date();
   const stats = eventStatsForKind(
     "plan",
@@ -356,7 +364,7 @@ plansAdmin.get("/plans", (c) => {
       spark: stats.get(id)?.spark ?? [],
     }),
   );
-  const meta = buildPageMeta("/admin/plans", pq, total);
+  const meta = buildPageMeta("/admin/plans", pq, total, error);
   return c.html(<Plans rows={rows} maxBytes={MAX_BYTES} now={now} meta={meta} />);
 });
 

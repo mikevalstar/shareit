@@ -298,7 +298,7 @@ export const Files: FC<{
         {rows.length === 0 && (
           <EmptyState title={meta.q ? "No matches" : `No ${plural} yet`}>
             {meta.q
-              ? "Try a different search term, or clear the filter."
+              ? (meta.error ?? "Try a different search term, or clear the filter.")
               : site
                 ? "Choose a ZIP above or drop it anywhere on this page."
                 : "Upload one above — or drop it anywhere on this page."}

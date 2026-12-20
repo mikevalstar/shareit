@@ -12,7 +12,7 @@ export type PageQuery = {
 export function readPageQuery(c: Context): PageQuery {
   const q = (c.req.query("q") ?? "").trim();
   const raw = Number.parseInt(c.req.query("page") ?? "1", 10);
-  const page = Number.isFinite(raw) && raw > 0 ? raw : 1;
+  const page = Number.isFinite(raw) && raw > 0 && raw <= 2147483647 ? raw : 1;
   return { q, page, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE };
 }
 
@@ -27,9 +27,15 @@ export type PageMeta = {
   totalPages: number;
   q: string;
   basePath: string;
+  error?: string;
 };
 
-export function buildPageMeta(basePath: string, pq: PageQuery, total: number): PageMeta {
+export function buildPageMeta(
+  basePath: string,
+  pq: PageQuery,
+  total: number,
+  error?: string,
+): PageMeta {
   return {
     page: pq.page,
     pageSize: PAGE_SIZE,
@@ -37,5 +43,6 @@ export function buildPageMeta(basePath: string, pq: PageQuery, total: number): P
     totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
     q: pq.q,
     basePath,
+    error,
   };
 }

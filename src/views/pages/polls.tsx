@@ -58,7 +58,7 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
 
     <ShareList rows={rows}>
       <ShareListHead title="Your polls" count={meta.total} noun="poll" matching={meta.q}>
-        <PanelSearch basePath="/admin/polls" q={meta.q} placeholder="Search slug or title…" />
+        <PanelSearch basePath="/admin/polls" q={meta.q} placeholder="Search polls…" />
       </ShareListHead>
 
       {rows.map((r) => {
@@ -131,7 +131,7 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
       {rows.length === 0 && (
         <EmptyState title={meta.q ? "No matches" : "No polls yet"}>
           {meta.q ? (
-            "Try a different search term, or clear the filter."
+            (meta.error ?? "Try a different search term, or clear the filter.")
           ) : (
             <>
               Hit <Kbd>+ New poll</Kbd> to ask your first question.

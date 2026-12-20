@@ -192,6 +192,27 @@ the agent runs and point it at that URL, and it can share on your behalf.
 Admin Settings offers copyable installation commands for Codex, Claude Code, Grok Build, Antigravity and GitHub Copilot and a public download at
 `/skills/shareit/SKILL.md`. The skill reads the live guide and contains no credentials.
 
+### Search
+
+The dashboard, individual share lists and authenticated `GET /api/search` share the same
+SQLite FTS5 trigram index. Run `bun run db:migrate` to index existing shares and install
+the triggers that keep metadata and active tags in sync. No background service is needed.
+
+Search for `mountain sunset` to require both substrings in any order, even across fields.
+Use quotes for a phrase, or paste a public share URL. Exact titles and slugs rank first,
+followed by matches weighted toward titles, slugs, tags and descriptions. Newer items win ties.
+Metadata includes filenames, link targets and page titles, file MIME types and snippet languages.
+Plan HTML, dynamic documents, code, file contents, individual photos and Inbox stay out of the index.
+
+Use the filter button or type `type:image tag:travel after:2026-06-01 before:2026-07-01`.
+Dates use UTC, including the start date and excluding the end date. Plans use the last HTML
+update, other shares use creation time. Images are a subset of Files.
+
+Agents can send `q`, `type`, `tag`, `after`, `before` and `page` with the usual `X-Share-Key`.
+The response includes `page`, `pageSize`, `total` and `results` with type, slug, title, public URL,
+tags, date and expiry status. Private descriptions are searchable but omitted from responses.
+See the [search guide](src/assets/llms/search.txt) for examples.
+
 ### Private tags
 
 The [starter migration](drizzle/0013_starter_tags.sql) adds 100 topics once, without replacing

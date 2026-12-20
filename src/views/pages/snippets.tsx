@@ -105,7 +105,7 @@ export const Snippets: FC<{
       {rows.length === 0 && (
         <EmptyState title={meta.q ? "No matches" : "No snippets yet"}>
           {meta.q ? (
-            "Try a different search term, or clear the filter."
+            (meta.error ?? "Try a different search term, or clear the filter.")
           ) : (
             <>
               Hit <Kbd>+ New snippet</Kbd> to paste your first one.

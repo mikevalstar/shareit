@@ -1,7 +1,8 @@
+import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { desc, eq, like, or, sql } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -10,7 +11,7 @@ import { apiExpiresAt, apiSlug, freeSlug, isExpired } from "@/lib/api-fields";
 import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newSlug } from "@/lib/ids";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
 import {
   deploySite,
@@ -85,22 +86,13 @@ export const sitesAdmin = new Hono();
 sitesAdmin.use("*", requireAuth);
 sitesAdmin.get("/sites", (c) => {
   const pq = readPageQuery(c);
-  const pat = likePattern(pq.q);
-  const where = pq.q ? or(like(sites.slug, pat), like(sites.filename, pat)) : undefined;
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(sites)
-      .where(where)
-      .get()?.n ?? 0;
-  const page = db
-    .select()
-    .from(sites)
-    .where(where)
-    .orderBy(desc(sites.createdAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
+  const {
+    total,
+    rows: page,
+    error,
+  } = sharePage(pq, "sites", (ids) =>
+    db.select().from(schema.sites).where(inArray(schema.sites.id, ids)).all(),
+  );
   const now = new Date();
   const stats = eventStatsForKind(
     "site",
@@ -118,7 +110,7 @@ sitesAdmin.get("/sites", (c) => {
       rows={rows}
       now={now}
       suggestedSlug={newSlug()}
-      meta={buildPageMeta("/admin/sites", pq, total)}
+      meta={buildPageMeta("/admin/sites", pq, total, error)}
     />,
   );
 });

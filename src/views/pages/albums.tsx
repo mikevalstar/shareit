@@ -58,7 +58,7 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
 
     <ShareList rows={rows}>
       <ShareListHead title="Your albums" count={meta.total} noun="album" matching={meta.q}>
-        <PanelSearch basePath="/admin/albums" q={meta.q} placeholder="Search slug or title…" />
+        <PanelSearch basePath="/admin/albums" q={meta.q} placeholder="Search albums…" />
       </ShareListHead>
 
       {rows.map((r) => {
@@ -129,7 +129,7 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
       {rows.length === 0 && (
         <EmptyState title={meta.q ? "No matches" : "No albums yet"}>
           {meta.q ? (
-            "Try a different search term, or clear the filter."
+            (meta.error ?? "Try a different search term, or clear the filter.")
           ) : (
             <>
               Hit <Kbd>+ New album</Kbd>, then drop a folder of photos on it.

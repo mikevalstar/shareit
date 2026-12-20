@@ -1,7 +1,8 @@
+import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
 import { mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { and, desc, eq, gt, isNull, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -16,7 +17,7 @@ import {
   enqueueDescription,
 } from "@/lib/file-description";
 import { newId, newSlug } from "@/lib/ids";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
 import { type FileRow, Files } from "@/views/pages";
@@ -88,31 +89,13 @@ const slugSchema = z
 
 filesAdmin.get("/files", (c) => {
   const pq = readPageQuery(c);
-  const where = pq.q
-    ? or(
-        like(schema.files.slug, likePattern(pq.q)),
-        like(schema.files.filename, likePattern(pq.q)),
-        like(schema.files.description, likePattern(pq.q)),
-        like(schema.files.mime, likePattern(pq.q)),
-      )
-    : undefined;
-
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.files)
-      .where(where)
-      .get()?.n ?? 0;
-
-  const all = db
-    .select()
-    .from(schema.files)
-    .where(where)
-    .orderBy(desc(schema.files.createdAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
-
+  const {
+    total,
+    rows: all,
+    error,
+  } = sharePage(pq, "files", (ids) =>
+    db.select().from(schema.files).where(inArray(schema.files.id, ids)).all(),
+  );
   const now = new Date();
   const ids = all.map((f) => f.id);
   const stats = eventStatsForKind("file", ids, now);
@@ -133,7 +116,7 @@ filesAdmin.get("/files", (c) => {
     };
   });
 
-  const meta = buildPageMeta("/admin/files", pq, total);
+  const meta = buildPageMeta("/admin/files", pq, total, error);
   return c.html(<Files rows={rows} suggestedSlug={newSlug()} now={now} meta={meta} />);
 });
 

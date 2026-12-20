@@ -1,10 +1,11 @@
-import { and, desc, gte, like, lt, or, sql } from "drizzle-orm";
+import { searchShares, shareKinds } from "@/lib/search";
+import { and, gte, inArray, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { db, schema } from "@/db";
 import { eventDayTotals, eventKey, eventStatsForResources } from "@/lib/analytics";
 import { previewImage } from "@/lib/link-thumbnail";
 import { requireAuth } from "@/lib/auth";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import { shareThumbnail } from "@/lib/share-thumbnail";
 import { revokeAllStreams } from "@/lib/plan-stream";
 import { getOrCreateShareKey, regenerateShareKey } from "@/lib/share-key";
@@ -52,78 +53,23 @@ admin.get("/thumbnails/:kind/:id", async (c) => {
 
 admin.get("/", (c) => {
   const pq = readPageQuery(c);
-  const pat = pq.q ? likePattern(pq.q) : null;
-
-  const linkWhere = pat
-    ? or(
-        like(schema.shortlinks.slug, pat),
-        like(schema.shortlinks.target, pat),
-        like(schema.shortlinks.title, pat),
-      )
-    : undefined;
-  const fileWhere = pat
-    ? or(like(schema.files.slug, pat), like(schema.files.filename, pat))
-    : undefined;
-  const snippetWhere = pat
-    ? or(
-        like(schema.snippets.slug, pat),
-        like(schema.snippets.title, pat),
-        like(schema.snippets.description, pat),
-      )
-    : undefined;
-  const pollWhere = pat
-    ? or(like(schema.polls.slug, pat), like(schema.polls.title, pat))
-    : undefined;
-  const albumWhere = pat
-    ? or(like(schema.albums.slug, pat), like(schema.albums.title, pat))
-    : undefined;
-  const planWhere = pat
-    ? or(like(schema.plans.slug, pat), like(schema.plans.title, pat))
-    : undefined;
-
-  const links = db
-    .select()
-    .from(schema.shortlinks)
-    .where(linkWhere)
-    .orderBy(desc(schema.shortlinks.createdAt))
-    .all();
-  const files = db
-    .select()
-    .from(schema.files)
-    .where(fileWhere)
-    .orderBy(desc(schema.files.createdAt))
-    .all();
-  const sites = db
-    .select()
-    .from(schema.sites)
-    .where(pat ? or(like(schema.sites.slug, pat), like(schema.sites.filename, pat)) : undefined)
-    .all();
-  const snippets = db
-    .select()
-    .from(schema.snippets)
-    .where(snippetWhere)
-    .orderBy(desc(schema.snippets.createdAt))
-    .all();
-  const plans = db
-    .select()
-    .from(schema.plans)
-    .where(planWhere)
-    .orderBy(desc(schema.plans.updatedAt))
-    .all();
-  const polls = db
-    .select()
-    .from(schema.polls)
-    .where(pollWhere)
-    .orderBy(desc(schema.polls.createdAt))
-    .all();
-
-  const albums = db
-    .select()
-    .from(schema.albums)
-    .where(albumWhere)
-    .orderBy(desc(schema.albums.createdAt))
-    .all();
-
+  const { items: page, total, error } = searchShares(pq);
+  const linkIds = page.filter((it) => it.kind === "links").map((it) => it.resource);
+  const images = new Map(
+    linkIds.length
+      ? db
+          .select()
+          .from(schema.shortlinks)
+          .where(inArray(schema.shortlinks.id, linkIds))
+          .all()
+          .map((link) => [link.id, previewImage(link)])
+      : [],
+  );
+  const totalSites =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.sites)
+      .get()?.n ?? 0;
   const totalEvents =
     db
       .select({ n: sql<number>`count(*)` })
@@ -180,93 +126,30 @@ admin.get("/", (c) => {
         ),
       )
       .get()?.n ?? 0;
-  const merged = [
-    ...links.map((l) => ({
-      _kind: "shortlink" as const,
-      _id: l.id,
-      slug: l.slug,
-      label: l.title ?? l.pageTitle ?? l.target,
-      link: l,
-      createdAt: l.createdAt,
-    })),
-    ...sites.map((s) => ({
-      _kind: "site" as const,
-      _id: s.id,
-      slug: s.slug,
-      label: s.filename,
-      createdAt: s.createdAt,
-    })),
-    ...files.map((f) => ({
-      _kind: "file" as const,
-      _id: f.id,
-      slug: f.slug,
-      label: f.filename,
-      createdAt: f.createdAt,
-    })),
-    ...snippets.map((s) => ({
-      _kind: "snippet" as const,
-      _id: s.id,
-      slug: s.slug,
-      label: s.title ?? "Snippet",
-      createdAt: s.createdAt,
-    })),
-    ...plans.map((p) => ({
-      _kind: "plan" as const,
-      _id: p.id,
-      slug: p.slug,
-      label: p.title,
-      createdAt: p.updatedAt,
-    })),
-    ...polls.map((p) => ({
-      _kind: "poll" as const,
-      _id: p.id,
-      slug: p.slug,
-      label: p.title,
-      createdAt: p.createdAt,
-    })),
-    ...albums.map((a) => ({
-      _kind: "album" as const,
-      _id: a.id,
-      slug: a.slug,
-      label: a.title,
-      createdAt: a.createdAt,
-    })),
-  ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-
-  const total = merged.length;
-  const page = merged.slice(pq.offset, pq.offset + pq.limit);
-
-  const stats = eventStatsForResources(
-    page.map((p) => ({ kind: p._kind, id: p._id })),
-    now,
-  );
-
-  const items = page.map((it) => ({
-    slug: it.slug,
+  const rows = page.map((it) => ({
+    kind: shareKinds[it.kind],
+    id: it.resource,
     label: it.label,
-    kind: it._kind,
-    id: it._id,
-    image: it._kind === "shortlink" ? previewImage(it.link) : undefined,
-    createdAt: it.createdAt,
-    views: stats.get(eventKey(it._kind, it._id))?.views ?? 0,
-    spark: stats.get(eventKey(it._kind, it._id))?.spark ?? [],
+    slug: it.slug,
+    createdAt: new Date(it.dated * 1000),
+    image: it.kind === "links" ? images.get(it.resource) : undefined,
   }));
+  const stats = eventStatsForResources(rows, now);
+  const items = rows.map((it) => {
+    const activity = stats.get(eventKey(it.kind, it.id));
+    return { ...it, views: activity?.views ?? 0, spark: activity?.spark ?? [] };
+  });
 
   const days30 = eventDayTotals(now, 30);
 
-  const meta = buildPageMeta("/admin", pq, total);
+  const meta = buildPageMeta("/admin", pq, total, error);
   return c.html(
     <Dashboard
       items={items}
       stats={{
         links: totalLinks,
         files: totalFiles,
-        sites: pat
-          ? (db
-              .select({ n: sql<number>`count(*)` })
-              .from(schema.sites)
-              .get()?.n ?? 0)
-          : sites.length,
+        sites: totalSites,
         snippets: totalSnippets,
         plans: totalPlans,
         polls: totalPolls,

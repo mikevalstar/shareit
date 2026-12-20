@@ -5,7 +5,7 @@ without credentials. For a revision, find the original first and use its update 
 
 ## Find an existing share
 
-- [Search]({{SITE_URL}}/llms/search.txt) — Find shares across types, filter plans by tag or date, and recover URLs.
+- [Search]({{SITE_URL}}/llms/search.txt) — Search metadata across all share types with GET /api/search and filter by type, tag or date.
 
 ## Tag uploads
 

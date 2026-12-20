@@ -1,4 +1,5 @@
 import { runTagJob, validateUploadTags } from "./lib/tags";
+import { searchApi } from "./routes/search";
 import { tagsAdmin, tagsApi } from "./routes/tags";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/bun";
@@ -81,6 +82,7 @@ app.route("/admin", albumsAdmin);
 
 app.use("/api/*", requireShareKey);
 app.use("/api/*", validateUploadTags);
+app.route("/api", searchApi);
 app.route("/api", tagsApi);
 app.route("/api", planApi);
 app.route("/api", pollApi);

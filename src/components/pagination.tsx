@@ -1,4 +1,6 @@
 import type { FC } from "hono/jsx";
+import { filterPrefix, searchTokens } from "@/lib/search";
+import { SearchFilters } from "./search-filters";
 import { SearchIcon, XIcon } from "./icons";
 
 export type PageMetaView = {
@@ -8,6 +10,7 @@ export type PageMetaView = {
   totalPages: number;
   q: string;
   basePath: string;
+  error?: string;
 };
 
 function pageHref(basePath: string, page: number, q: string): string {
@@ -23,40 +26,64 @@ export const PanelSearch: FC<{ basePath: string; q: string; placeholder: string 
   q,
   placeholder,
 }) => (
-  <search>
-    <form
-      method="get"
-      action={basePath}
-      class="flex w-full items-center rounded-xl border border-border bg-bg-sunken/60 text-text-muted focus-within:border-primary focus-within:ring-3 focus-within:ring-primary-light sm:w-72"
-    >
-      <button
-        type="submit"
-        aria-label="Search"
-        class="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg hover:text-primary"
+  <search class="min-w-0 max-sm:order-last max-sm:w-full">
+    <div class="flex items-center justify-end gap-2">
+      <form
+        method="get"
+        action={basePath}
+        class="flex min-w-0 flex-1 items-center rounded-xl border border-border bg-bg-sunken/60 text-text-muted focus-within:border-primary focus-within:ring-3 focus-within:ring-primary-light sm:flex-initial sm:w-72"
       >
-        <SearchIcon size={17} />
-      </button>
-      <input
-        type="search"
-        aria-label={placeholder}
-        name="q"
-        value={q}
-        placeholder={placeholder}
-        autocomplete="off"
-        class="min-w-0 flex-1 bg-transparent py-2 pr-2 text-sm text-text outline-none placeholder:text-text-soft"
-      />
-      {q && (
-        <a
-          href={basePath}
-          class="grid size-10 place-items-center rounded-lg hover:text-primary"
-          aria-label="Clear search"
+        <button
+          type="submit"
+          aria-label="Search"
+          class="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg hover:text-primary"
         >
-          <XIcon size={16} />
-        </a>
-      )}
-    </form>
+          <SearchIcon size={17} />
+        </button>
+        <input
+          type="search"
+          aria-label={placeholder}
+          name="q"
+          value={q}
+          placeholder={placeholder}
+          autocomplete="off"
+          class="min-w-0 flex-1 bg-transparent py-2 pr-2 text-sm text-text outline-none placeholder:text-text-soft"
+        />
+        {q && (
+          <a
+            href={basePath}
+            class="grid size-10 place-items-center rounded-lg hover:text-primary"
+            aria-label="Clear search"
+          >
+            <XIcon size={16} />
+          </a>
+        )}
+      </form>
+      {basePath !== "/admin/inbox" && <SearchFilters all={basePath === "/admin"} />}
+    </div>
+    {basePath !== "/admin/inbox" && <ActiveFilters basePath={basePath} q={q} />}
   </search>
 );
+
+const ActiveFilters: FC<{ basePath: string; q: string }> = ({ basePath, q }) => {
+  const tokens = q.match(searchTokens) ?? [];
+  const filters = tokens.filter((token) => filterPrefix.test(token));
+  if (!filters.length || filters.length > 32) return null;
+  return (
+    <div class="mt-2 flex w-full flex-wrap gap-1.5 sm:justify-end">
+      {filters.map((token) => (
+        <a
+          href={pageHref(basePath, 1, tokens.filter((t) => t !== token).join(" "))}
+          aria-label={`Remove ${token}`}
+          class="inline-flex min-w-0 items-center gap-1 rounded-full bg-primary-light px-2.5 py-1 text-xs font-semibold text-primary hover:bg-muted-bg"
+        >
+          <span class="truncate">{token}</span>
+          <XIcon size={12} />
+        </a>
+      ))}
+    </div>
+  );
+};
 
 const PAGE_LINK =
   "inline-flex min-w-8 items-center justify-center rounded-md border px-2.5 py-2 no-underline tabular-nums transition-colors";

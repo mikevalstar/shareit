@@ -1,5 +1,6 @@
+import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
-import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
 import { plainText, renderInline, renderMarkdown } from "@/lib/markdown";
 import { renderPollCard, renderPollResults } from "@/lib/og-image";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import {
   isClosed,
   loadOptions,
@@ -110,24 +111,13 @@ const formError = (c: Context, values: PollFormValues, error: string) =>
 
 pollsAdmin.get("/polls", (c) => {
   const pq = readPageQuery(c);
-  const where = pq.q
-    ? or(like(schema.polls.slug, likePattern(pq.q)), like(schema.polls.title, likePattern(pq.q)))
-    : undefined;
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.polls)
-      .where(where)
-      .get()?.n ?? 0;
-  const polls = db
-    .select()
-    .from(schema.polls)
-    .where(where)
-    .orderBy(desc(schema.polls.createdAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
-
+  const {
+    total,
+    rows: polls,
+    error,
+  } = sharePage(pq, "polls", (ids) =>
+    db.select().from(schema.polls).where(inArray(schema.polls.id, ids)).all(),
+  );
   const now = new Date();
   const ids = polls.map((p) => p.id);
   const voterCounts = ids.length
@@ -155,7 +145,7 @@ pollsAdmin.get("/polls", (c) => {
     spark: stats.get(p.id)?.spark ?? [],
   }));
 
-  const meta = buildPageMeta("/admin/polls", pq, total);
+  const meta = buildPageMeta("/admin/polls", pq, total, error);
   return c.html(<Polls rows={rows} now={now} meta={meta} />);
 });
 

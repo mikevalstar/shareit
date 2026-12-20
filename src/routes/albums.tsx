@@ -1,6 +1,7 @@
+import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
 import { downloadZip } from "client-zip";
-import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -9,7 +10,7 @@ import { isAuthed, requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
 import { plainText, renderMarkdown } from "@/lib/markdown";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import {
   ALBUM_SLUG,
   type Album,
@@ -98,24 +99,13 @@ function parseAlbumForm(form: Record<string, string | File>) {
 
 albumsAdmin.get("/albums", (c) => {
   const pq = readPageQuery(c);
-  const where = pq.q
-    ? or(like(schema.albums.slug, likePattern(pq.q)), like(schema.albums.title, likePattern(pq.q)))
-    : undefined;
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.albums)
-      .where(where)
-      .get()?.n ?? 0;
-  const albums = db
-    .select()
-    .from(schema.albums)
-    .where(where)
-    .orderBy(desc(schema.albums.createdAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
-
+  const {
+    total,
+    rows: albums,
+    error,
+  } = sharePage(pq, "albums", (ids) =>
+    db.select().from(schema.albums).where(inArray(schema.albums.id, ids)).all(),
+  );
   const now = new Date();
   const ids = albums.map((a) => a.id);
   const summaries = albumSummaries(ids);
@@ -135,7 +125,7 @@ albumsAdmin.get("/albums", (c) => {
     };
   });
 
-  const meta = buildPageMeta("/admin/albums", pq, total);
+  const meta = buildPageMeta("/admin/albums", pq, total, error);
   return c.html(<Albums rows={rows} now={now} meta={meta} />);
 });
 

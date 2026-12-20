@@ -1,5 +1,6 @@
+import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
-import { and, asc, desc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -9,7 +10,7 @@ import { isAuthed, requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId } from "@/lib/ids";
 import { renderSnippetCard } from "@/lib/og-image";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
 import { snippetContext, suggestSnippet } from "@/lib/snippet-suggestions";
 import { track } from "@/lib/track";
@@ -72,30 +73,13 @@ const slugSchema = z
 
 snippetsAdmin.get("/snippets", (c) => {
   const pq = readPageQuery(c);
-  const where = pq.q
-    ? or(
-        like(schema.snippets.slug, likePattern(pq.q)),
-        like(schema.snippets.title, likePattern(pq.q)),
-        like(schema.snippets.description, likePattern(pq.q)),
-      )
-    : undefined;
-
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.snippets)
-      .where(where)
-      .get()?.n ?? 0;
-
-  const all = db
-    .select()
-    .from(schema.snippets)
-    .where(where)
-    .orderBy(desc(schema.snippets.createdAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
-
+  const {
+    total,
+    rows: all,
+    error,
+  } = sharePage(pq, "snippets", (ids) =>
+    db.select().from(schema.snippets).where(inArray(schema.snippets.id, ids)).all(),
+  );
   const now = new Date();
   const ids = all.map((s) => s.id);
 
@@ -128,7 +112,7 @@ snippetsAdmin.get("/snippets", (c) => {
     };
   });
 
-  const meta = buildPageMeta("/admin/snippets", pq, total);
+  const meta = buildPageMeta("/admin/snippets", pq, total, error);
   return c.html(<Snippets rows={rows} now={now} meta={meta} />);
 });
 

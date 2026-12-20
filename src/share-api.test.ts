@@ -1779,3 +1779,140 @@ test("shared tags support uploads, admin corrections and Ollama regeneration", a
     else process.env.OLLAMA_URL = previous;
   }
 });
+
+describe("share metadata search", () => {
+  const search = async (q: string, options: Record<string, string> = {}) => {
+    const res = await call("GET", "/api/search?" + new URLSearchParams({ q, ...options }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
+    return (await res.json()) as {
+      total: number;
+      page: number;
+      pageSize: number;
+      results: {
+        slug: string;
+        tags: string[];
+        title: string;
+        type: string;
+        url: string;
+        expired: boolean;
+        date: string;
+      }[];
+    };
+  };
+  const slugs = async (q: string) => (await search(q)).results.map((r) => r.slug);
+
+  test("requires a key and rejects invalid filters", async () => {
+    expect((await call("GET", "/api/search", { key: null })).status).toBe(401);
+    for (const query of [
+      "page=0",
+      "type=inbox",
+      "q=after:2025-02-29",
+      "tag=",
+      "after=2025-02-01&before=2024-01-01",
+    ]) {
+      expect((await call("GET", "/api/search?" + query)).status).toBe(400);
+    }
+  });
+
+  test("ranks exact titles, partial titles, tags and descriptions and filters by UTC date", async () => {
+    db.$client.exec(`
+      INSERT INTO files(id,slug,filename,description,mime,size,storage_path,created_at,expires_at) VALUES
+        ('ridge','ridge_42','IMG_42.jpg','Glacial lakes at sunset, 50% ice','image/jpeg',10,'private-path',unixepoch('2025-02-01'),1);
+      INSERT INTO shortlinks(id,slug,title,page_title,target,created_at) VALUES
+        ('ridge','ridge-title','Glacial',null,'https://example.org/a',1),
+        ('ridge2','ridge-travel','Glacial hiking','Alpine guide','https://example.org/b',2),
+        ('ridge3','ridge-tag','Travel tips',null,'https://example.org/c',3);
+      INSERT INTO tags(name) VALUES('glacial'),('ice fields');
+      INSERT INTO resource_tags(kind,resource,tag,source) VALUES
+        ('links','ridge3','glacial','auto'),('files','ridge','ice fields','manual');
+    `);
+    expect(await slugs("GLACIAL")).toEqual([
+      "ridge-title",
+      "ridge-travel",
+      "ridge-tag",
+      "ridge_42",
+    ]);
+    expect(await slugs(SITE + "/f/ridge_42")).toEqual(["ridge_42"]);
+    expect(await slugs("alpine example.org/b")).toEqual(["ridge-travel"]);
+    expect(await slugs("sunset 50% ridge_42 lakes")).toEqual(["ridge_42"]);
+    expect(await slugs('tag:"ice fields" type:image 42')).toEqual(["ridge_42"]);
+    expect(await slugs('type:file "sunset lakes"')).toEqual([]);
+    expect(await slugs("type:file tag:ice")).toEqual([]);
+    const result = await search("fields sunset", {
+      tag: "Ice Fields",
+      type: "image",
+      after: "2025-02-01",
+      before: "2025-02-02",
+    });
+    expect(result.results).toEqual([
+      {
+        type: "file",
+        title: "IMG_42.jpg",
+        slug: "ridge_42",
+        tags: ["ice fields"],
+        expired: true,
+        date: "2025-02-01T00:00:00.000Z",
+        url: SITE + "/f/ridge_42",
+      },
+    ]);
+    expect(await slugs("sunset ridge_42 before:2025-02-01")).toEqual([]);
+    for (const path of ["/admin", "/admin/files"]) {
+      const html = await (
+        await request(path + "?q=sunset+type:image+fields", {
+          headers: { "X-Api-Key": "temporary-admin-test-key" },
+        })
+      ).text();
+      expect(html).toContain("IMG_42.jpg");
+    }
+    db.$client.exec("UPDATE tags SET name='polar' WHERE name='glacial'");
+    expect(await slugs("polar type:link")).toEqual(["ridge-tag"]);
+    db.$client.exec("UPDATE resource_tags SET source='dismissed' WHERE tag='polar'");
+    expect(await slugs("polar type:link")).toEqual([]);
+    db.$client.exec(
+      "DELETE FROM tags WHERE name='ice fields'; UPDATE files SET description='Cascades' WHERE id='ridge'",
+    );
+    expect(await slugs("fields ridge_42")).toEqual([]);
+    expect(await slugs("cascades ridge_42")).toEqual(["ridge_42"]);
+    db.$client.exec("DELETE FROM files WHERE id='ridge'");
+    expect(await slugs("cascades ridge_42")).toEqual([]);
+    expect(await slugs("glacial")).toEqual(["ridge-title", "ridge-travel"]);
+  });
+
+  test("indexes plan titles and snippet metadata and excludes their contents and Inbox", async () => {
+    const plan = await json(
+      await call("POST", "/api/plans", {
+        json: { html: "<title>Arctic proposal</title><p>unindexednarwhal</p>", tags: ["frozen"] },
+      }),
+    );
+    expect(await slugs("type:plan frozen arctic")).toEqual([String(plan.slug)]);
+    db.$client.exec(`
+      INSERT INTO snippets(id,slug,title) VALUES ('arctic','arctic-code','Example');
+      INSERT INTO snippet_files(id,snippet_id,filename,language,content) VALUES ('arctic','arctic','icecap.py','python','unindexednarwhal');
+      INSERT INTO inbox(id,filename,mime,size,storage_path) VALUES ('narwhal','unindexednarwhal','text/plain',1,'private');
+    `);
+    expect(await slugs("type:snippet python icecap")).toEqual(["arctic-code"]);
+    expect(await slugs("unindexednarwhal")).toEqual([]);
+    db.$client.exec(
+      "UPDATE snippet_files SET filename='tundra.rb',language='ruby' WHERE id='arctic'",
+    );
+    expect(await slugs("icecap.py")).toEqual([]);
+    expect(await slugs("tundra ruby")).toEqual(["arctic-code"]);
+    db.$client.exec("DELETE FROM snippet_files WHERE id='arctic'");
+    expect(await slugs("tundra ruby")).toEqual([]);
+    db.$client.exec("INSERT INTO share_fts(share_fts,rank) VALUES('integrity-check',1)");
+  });
+
+  test("uses stable pagination with tied dates", async () => {
+    db.$client.exec(`
+      WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<51)
+      INSERT INTO polls(id,slug,title,created_at) SELECT 'paging'||n,'paging'||n,'PaginatedSurvey',1 FROM nums;
+    `);
+    const first = await search("paginatedsurvey");
+    const second = await search("paginatedsurvey", { page: "2" });
+    expect(first).toMatchObject({ total: 51, page: 1, pageSize: 50 });
+    expect(first.results.length).toBe(50);
+    expect(second.results.length).toBe(1);
+    expect(new Set([...first.results, ...second.results].map((r) => r.slug)).size).toBe(51);
+  });
+});

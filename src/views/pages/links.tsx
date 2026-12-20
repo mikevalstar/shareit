@@ -228,7 +228,7 @@ export const Links: FC<{
         {rows.length === 0 && (
           <EmptyState title={meta.q ? "No matches" : "No short links yet"}>
             {meta.q
-              ? "Try a different search term, or clear the filter."
+              ? (meta.error ?? "Try a different search term, or clear the filter.")
               : "Create your first one with the form above."}
           </EmptyState>
         )}

@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  uniqueIndex,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 const ts = () =>
   integer("created_at", { mode: "timestamp" })
@@ -293,4 +300,26 @@ export const tagJobs = sqliteTable(
     createdAt: ts(),
   },
   (t) => [primaryKey({ columns: [t.kind, t.resource] })],
+);
+
+// Materialized metadata for the FTS5 index. Migration 0016 owns its view and triggers.
+export const searchItems = sqliteTable(
+  "search_items",
+  {
+    id: integer("id").primaryKey(),
+    kind: text("kind").notNull(),
+    resource: text("resource").notNull(),
+    slug: text("slug").notNull(),
+    label: text("label").notNull(),
+    tags: text("tags").notNull(),
+    description: text("description"),
+    details: text("details"),
+    dated: integer("dated").notNull(),
+    expiresAt: integer("expires_at"),
+  },
+  (t) => [
+    uniqueIndex("search_resource").on(t.kind, t.resource),
+    index("search_recent").on(t.dated, t.id),
+    index("search_kind_recent").on(t.kind, t.dated, t.id),
+  ],
 );

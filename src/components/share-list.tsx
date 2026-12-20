@@ -25,8 +25,8 @@ export const ShareListHead: FC<
     matching?: string;
   }>
 > = ({ title, count, noun, matching, children }) => (
-  <div class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
-    <h2 class="flex items-center gap-3 text-xl font-bold tracking-[-.035em]">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4 sm:flex-nowrap sm:px-6 sm:py-5">
+    <h2 class="mr-auto flex shrink-0 items-center gap-3 text-xl font-bold tracking-[-.035em]">
       {title}
       <span class="rounded-full bg-muted-bg px-2.5 py-1 text-xs font-semibold tracking-normal text-text-muted">
         {formatNumber(count)}

@@ -180,33 +180,36 @@ export const Dashboard: FC<{
       </div>
 
       <ShareList rows={items}>
-        <ShareListHead title="Recent shares" count={meta.total} noun="item" matching={meta.q}>
-          <div class="flex items-center gap-2 sm:gap-3 [&_search]:min-w-0 [&_search]:flex-1 [&_form]:max-w-full">
-            <PanelSearch basePath="/admin" q={meta.q} placeholder="Search all shares…" />
-            <div
-              id="view-switch"
-              role="group"
-              aria-label="Share layout"
-              class="hidden shrink-0 rounded-xl border border-border bg-bg-sunken p-1"
-            >
-              {(
-                [
-                  ["list", List],
-                  ["grid", LayoutGrid],
-                ] as const
-              ).map(([view, svg]) => (
-                <button
-                  type="button"
-                  data-view={view}
-                  aria-controls="recent-shares"
-                  title={view === "list" ? "List view" : "Grid view"}
-                  aria-label={view === "list" ? "List view" : "Grid view"}
-                  class="grid h-8 w-9 cursor-pointer place-items-center rounded-lg text-text-muted hover:text-primary aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm"
-                >
-                  <Icon svg={svg} size={17} />
-                </button>
-              ))}
-            </div>
+        <ShareListHead
+          title={meta.q ? "Search results" : "Recent shares"}
+          count={meta.total}
+          noun="item"
+          matching={meta.q}
+        >
+          <PanelSearch basePath="/admin" q={meta.q} placeholder="Search all shares…" />
+          <div
+            id="view-switch"
+            role="group"
+            aria-label="Share layout"
+            class="hidden shrink-0 rounded-xl border border-border bg-bg-sunken p-1"
+          >
+            {(
+              [
+                ["list", List],
+                ["grid", LayoutGrid],
+              ] as const
+            ).map(([view, svg]) => (
+              <button
+                type="button"
+                data-view={view}
+                aria-controls="recent-shares"
+                title={view === "list" ? "List view" : "Grid view"}
+                aria-label={view === "list" ? "List view" : "Grid view"}
+                class="grid h-8 w-9 cursor-pointer place-items-center rounded-lg text-text-muted hover:text-primary aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm"
+              >
+                <Icon svg={svg} size={17} />
+              </button>
+            ))}
           </div>
         </ShareListHead>
 
@@ -283,7 +286,7 @@ export const Dashboard: FC<{
         {items.length === 0 && (
           <EmptyState title={meta.q ? "No matches" : "Nothing here yet"}>
             {meta.q
-              ? "Try a different search term, or clear the filter."
+              ? (meta.error ?? "Try a different search term, or clear the filter.")
               : "Choose “New share” to share your first link, file, or snippet."}
           </EmptyState>
         )}

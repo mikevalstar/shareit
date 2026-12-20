@@ -68,7 +68,7 @@ export const Plans: FC<{
 
     <ShareList rows={rows}>
       <ShareListHead title="Published plans" count={meta.total} noun="plan" matching={meta.q}>
-        <PanelSearch basePath="/admin/plans" q={meta.q} placeholder="Search title or URL…" />
+        <PanelSearch basePath="/admin/plans" q={meta.q} placeholder="Search plans…" />
       </ShareListHead>
 
       {rows.map((row) => {
@@ -129,7 +129,7 @@ export const Plans: FC<{
       {rows.length === 0 && (
         <EmptyState title={meta.q ? "No matches" : "No plans yet"}>
           {meta.q
-            ? "Try a different search term, or clear the filter."
+            ? (meta.error ?? "Try a different search term, or clear the filter.")
             : "Use the share key from Settings to push your first HTML plan."}
         </EmptyState>
       )}

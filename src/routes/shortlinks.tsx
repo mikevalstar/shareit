@@ -1,5 +1,6 @@
+import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
-import { and, desc, eq, gt, isNull, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -10,7 +11,7 @@ import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
 import { previewImage, queueThumbnail, savedThumbnail } from "@/lib/link-thumbnail";
 import { linkContext, suggestLink } from "@/lib/link-suggestions";
-import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
+import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
 import { track } from "@/lib/track";
 import { linkPreview } from "@/lib/link-preview";
@@ -84,32 +85,13 @@ shortlinksAdmin.get("/api/link-preview", async (c) => {
 
 shortlinksAdmin.get("/links", (c) => {
   const pq = readPageQuery(c);
-  const where = pq.q
-    ? or(
-        like(schema.shortlinks.slug, likePattern(pq.q)),
-        like(schema.shortlinks.target, likePattern(pq.q)),
-        like(schema.shortlinks.title, likePattern(pq.q)),
-        like(schema.shortlinks.pageTitle, likePattern(pq.q)),
-        like(schema.shortlinks.description, likePattern(pq.q)),
-      )
-    : undefined;
-
-  const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.shortlinks)
-      .where(where)
-      .get()?.n ?? 0;
-
-  const links = db
-    .select()
-    .from(schema.shortlinks)
-    .where(where)
-    .orderBy(desc(schema.shortlinks.createdAt))
-    .limit(pq.limit)
-    .offset(pq.offset)
-    .all();
-
+  const {
+    total,
+    rows: links,
+    error,
+  } = sharePage(pq, "links", (ids) =>
+    db.select().from(schema.shortlinks).where(inArray(schema.shortlinks.id, ids)).all(),
+  );
   const now = new Date();
   const ids = links.map((l) => l.id);
   const stats = eventStatsForKind("shortlink", ids, now);
@@ -132,7 +114,7 @@ shortlinksAdmin.get("/links", (c) => {
     };
   });
 
-  const meta = buildPageMeta("/admin/links", pq, total);
+  const meta = buildPageMeta("/admin/links", pq, total, error);
   return c.html(<Links rows={rows} suggestedSlug={newSlug()} now={now} meta={meta} />);
 });
 
