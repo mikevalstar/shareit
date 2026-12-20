@@ -1,3 +1,4 @@
+import { uploadTags } from "@/lib/tags";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { desc, eq, like, or, sql } from "drizzle-orm";
@@ -72,6 +73,7 @@ async function upload(c: Context, admin: boolean, current?: Site) {
       expiresAt ? new Date(expiresAt) : null,
     );
     if (!row) return error("Slug is already taken", 409);
+    if (!admin) uploadTags(c, "sites", row.id);
     return admin ? c.redirect("/admin/sites") : c.json(siteJson(row), 201);
   } catch (e) {
     if (e instanceof InvalidSite) return error(e.message);

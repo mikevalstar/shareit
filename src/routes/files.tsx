@@ -1,3 +1,4 @@
+import { uploadTags } from "@/lib/tags";
 import { mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { and, desc, eq, gt, isNull, like, or, sql } from "drizzle-orm";
@@ -295,6 +296,7 @@ fileApi.post("/files", async (c) => {
     expiresAt ? new Date(expiresAt) : null,
   );
   if (!row) return c.json({ error: "Slug is already taken" }, 409);
+  uploadTags(c, "files", row.id);
   return c.json(fileJson(row), 201);
 });
 

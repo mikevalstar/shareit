@@ -11,6 +11,7 @@ process.env.UPLOAD_DIR = join(dir, "uploads");
 process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = "temporary-admin-test-key";
 process.env.LINK_SCREENSHOTS = "off";
+process.env.NODE_ENV = "test";
 process.env.FILE_MAX_BYTES = "1024";
 process.env.PUBLIC_URL = "https://share.test";
 
@@ -68,6 +69,25 @@ function upload(name: string, content: string, type: string, fields: Record<stri
 
 const request = (path: string, init: RequestInit = {}) =>
   app.fetch(new Request(`http://localhost${path}`, init));
+
+test("automatic matching uses only whole existing topics", async () => {
+  const { matchTopics } = await import("@/lib/tags");
+  const allowed = new Set(["coffee", "night-photography", "go", "art"]);
+  expect(
+    matchTopics(
+      allowed,
+      ["coffee-notes", "Night Photography", "unknown"],
+      "Go to the coffee party.pdf",
+    ),
+  ).toEqual(["night-photography", "coffee"]);
+  expect(matchTopics(allowed, ["invented"], "image.png")).toEqual([]);
+});
+
+test("new libraries start with 100 distinct tags", async () => {
+  const tags = (await (await call("GET", "/api/tags")).json()) as { name: string }[];
+  expect(new Set(tags.map((t) => t.name)).size).toBe(100);
+  expect(tags.map((t) => t.name)).toContain("night-photography");
+});
 
 test("admin Ollama status reports configured models and tolerates outages", async () => {
   const path = "/admin/settings/ollama";
@@ -651,7 +671,7 @@ test("public guide index links to focused, credential-free guides", async () => 
   expect(index).toContain("X-Share-Key");
   expect(index).not.toContain("curl ");
   const topics = ["plans", "polls", "albums", "files", "sites", "snippets", "links"];
-  for (const topic of [...topics, "inbox", "search"]) {
+  for (const topic of [...topics, "inbox", "search", "tags"]) {
     const path = `/llms/${topic}.txt`;
     expect(index).toContain(SITE + path);
     const guide = await read(path);
@@ -1543,4 +1563,159 @@ test("Files upload form accepts a manual description before image generation", a
   expect(result).toContain("custom.png");
   expect(result).toContain(">Custom caption</span>");
   expect(result).not.toContain(">Generating description…");
+});
+
+test("shared tags support uploads, admin corrections and Ollama regeneration", async () => {
+  const { runTagJob } = await import("@/lib/tags");
+  const { schema } = await import("@/db");
+  db.delete(schema.tagJobs).run();
+  const headers = { "X-Api-Key": "temporary-admin-test-key" };
+  const admin = (data: Record<string, string>) =>
+    request("/admin/tags", { method: "POST", headers, body: new URLSearchParams(data) });
+  expect((await request("/admin/tags")).status).toBe(302);
+  expect((await call("GET", "/api/tags", { key: null })).status).toBe(401);
+  const post = (tags: string) =>
+    request("/api/files", {
+      method: "POST",
+      headers: { "X-Share-Key": key, "X-Share-Tags": tags },
+      body: upload("garden.txt", "demo", "text/plain"),
+    });
+  expect((await post('[""]')).status).toBe(400);
+  expect((await call("POST", "/api/tags", { json: { name: "Flowers" } })).status).toBe(200);
+  await admin({ action: "create", name: "roses" });
+  const file = await json(await post('[" Garden ","garden"]'));
+  const path = "/api/tags/files/" + file.slug;
+  const tags = async () => (await json(await call("GET", path))).tags;
+  expect(await tags()).toEqual([{ tag: "garden", source: "agent" }]);
+  expect((await call("GET", "/api/tags")).headers.get("cache-control")).toBe("no-store");
+  const fileRow = db
+    .select()
+    .from(schema.files)
+    .all()
+    .find((f) => f.slug === file.slug)!;
+  const editor = "/admin/item-tags/files/" + fileRow.id;
+  const edit = (data: Record<string, string>) =>
+    request(editor, { method: "POST", headers, body: new URLSearchParams(data) });
+  const bulk = (action: string) =>
+    request("/admin/settings/auto-tags", {
+      method: "POST",
+      headers,
+      body: new URLSearchParams({ action }),
+    });
+  expect((await request(editor)).status).toBe(302);
+  expect((await request("/admin/item-tags/files/missing", { headers })).status).toBe(404);
+  for (const url of ["/admin/files?q=garden", "/admin?q=garden"]) {
+    const html = await (await request(url, { headers })).text();
+    expect(html).toContain(`data-item-tags="${editor}"`);
+    expect(html).toMatch(/<ul data-tag-labels[^>]*><li[^>]*>garden<\/li><\/ul>/);
+    expect(html).toContain("in-[.share-grid]:hidden");
+    expect(html).toContain('id="item-tags"');
+  }
+  const details = await request(editor, { headers });
+  expect(details.headers.get("cache-control")).toContain("no-store");
+  expect(await details.text()).toContain("Remove garden (agent)");
+  expect(
+    (await admin({ kind: "files", id: fileRow.id, action: "add", name: "wrong-place" })).status,
+  ).toBe(400);
+  expect(await (await request("/admin/settings", { headers })).text()).toContain(
+    "Tag untagged shares",
+  );
+  expect((await edit({ action: "add", name: "owner" })).status).toBe(200);
+  const previous = process.env.OLLAMA_URL;
+  let prompt = "";
+  let offline = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      prompt = await req.text();
+      return offline
+        ? new Response(null, { status: 503 })
+        : Response.json({
+            response: JSON.stringify({
+              tags: ["garden", "flowers", "roses", "owner", "made-up-topic"],
+            }),
+          });
+    },
+  });
+  try {
+    process.env.OLLAMA_URL = server.url.origin;
+    await runTagJob();
+    expect(prompt).toContain("garden.txt");
+    expect(prompt).not.toContain("flowers");
+    expect(await (await call("GET", "/api/tags")).text()).not.toContain("made-up-topic");
+    expect(await tags()).toEqual([
+      { tag: "flowers", source: "auto" },
+      { tag: "garden", source: "agent" },
+      { tag: "owner", source: "manual" },
+      { tag: "roses", source: "auto" },
+    ]);
+    const page = await request("/admin/tags?tag=roses", { headers });
+    const library = await page.text();
+    expect(library).toContain("roses · 1");
+    expect(library).not.toContain("garden.txt");
+    expect(library).not.toContain("Tag untagged shares");
+    expect(library).not.toContain("data-item-tags");
+    expect(await (await request(editor, { headers })).text()).toContain("Remove roses (auto)");
+    const removed = await (await edit({ remove: "roses" })).text();
+    const updated = removed.match(/<template data-labels[^>]*>(.*?)<\/template>/)?.[1];
+    expect(updated).toContain(">garden</li>");
+    expect(updated).not.toContain(">roses</li>");
+    const refreshed = await (await request("/admin/files?q=garden", { headers })).text();
+    expect(refreshed).toContain(">flowers</li>");
+    expect(refreshed).toContain(">owner</li>");
+    expect(refreshed).not.toContain(">roses</li>");
+    await edit({ action: "queue" });
+    await runTagJob();
+    expect(JSON.stringify(await tags())).not.toContain("roses");
+    await admin({ action: "rename", tag: "flowers", name: "plants" });
+    expect(JSON.stringify(await tags())).toContain("plants");
+    await admin({ action: "merge", tag: "plants", name: "garden" });
+    expect(await tags()).toEqual([
+      { tag: "garden", source: "agent" },
+      { tag: "owner", source: "manual" },
+    ]);
+    await admin({ action: "delete", tag: "garden" });
+    expect(await tags()).toEqual([{ tag: "owner", source: "manual" }]);
+    offline = true;
+    await edit({ action: "queue" });
+    await runTagJob();
+    expect(await tags()).toEqual([{ tag: "owner", source: "manual" }]);
+    expect(db.select().from(schema.tagJobs).get()?.status).toBe("failed");
+    await bulk("retry");
+    expect(db.select().from(schema.tagJobs).get()?.status).toBe("pending");
+    const protectedPlan = await json(
+      await call("POST", "/api/plans", {
+        json: { html: "<title>Secret</title>", password: "password" },
+      }),
+    );
+    await bulk("backfill");
+    const plan = db
+      .select()
+      .from(schema.plans)
+      .all()
+      .find((p) => p.slug === protectedPlan.slug)!;
+    const protectedEditor = "/admin/item-tags/plans/" + plan.id;
+    expect(await (await request(protectedEditor, { headers })).text()).not.toContain("Auto-tag");
+    expect(
+      (
+        await request(protectedEditor, {
+          method: "POST",
+          headers,
+          body: new URLSearchParams({ action: "queue" }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      db
+        .select()
+        .from(schema.tagJobs)
+        .all()
+        .some((j) => j.resource === plan.id),
+    ).toBe(false);
+  } finally {
+    server.stop(true);
+    if (previous === undefined) delete process.env.OLLAMA_URL;
+    else process.env.OLLAMA_URL = previous;
+  }
 });

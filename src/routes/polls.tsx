@@ -1,3 +1,4 @@
+import { uploadTags } from "@/lib/tags";
 import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -532,6 +533,7 @@ pollApi.post("/polls", async (c) => {
     options: d.options,
   });
   const poll = db.select().from(schema.polls).where(eq(schema.polls.id, id)).get();
+  uploadTags(c, "polls", id);
   return poll ? c.json(pollJson(poll), 201) : c.json({ error: "Poll vanished" }, 500);
 });
 

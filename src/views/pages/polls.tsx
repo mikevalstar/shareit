@@ -56,7 +56,7 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
       }
     />
 
-    <ShareList>
+    <ShareList rows={rows}>
       <ShareListHead title="Your polls" count={meta.total} noun="poll" matching={meta.q}>
         <PanelSearch basePath="/admin/polls" q={meta.q} placeholder="Search slug or title…" />
       </ShareListHead>
@@ -66,6 +66,7 @@ export const Polls: FC<{ rows: PollRow[]; now: Date; meta: PageMetaView }> = ({
         const closed = !!(r.closesAt && r.closesAt <= now);
         return (
           <ShareRow
+            tags={{ kind: "polls", id: r.id }}
             status={closed ? "Closed" : undefined}
             badge={<ShareThumbnail kind="poll" id={r.id} href={`/poll/${r.slug}`} />}
             body={

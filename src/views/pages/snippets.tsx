@@ -47,7 +47,7 @@ export const Snippets: FC<{
       }
     />
 
-    <ShareList>
+    <ShareList rows={rows}>
       <ShareListHead title="Your snippets" count={meta.total} noun="snippet" matching={meta.q}>
         <PanelSearch basePath="/admin/snippets" q={meta.q} placeholder="Search snippets…" />
       </ShareListHead>
@@ -57,6 +57,7 @@ export const Snippets: FC<{
         const expired = !!(r.expiresAt && r.expiresAt <= now);
         return (
           <ShareRow
+            tags={{ kind: "snippets", id: r.id }}
             status={expired ? "Expired" : undefined}
             badge={<ShareThumbnail kind="snippet" id={r.id} href={`/s/${r.slug}`} />}
             body={

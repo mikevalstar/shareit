@@ -1,10 +1,20 @@
-import type { FC, PropsWithChildren } from "hono/jsx";
+import { ItemTagsButton, TagLabels } from "./item-tags";
+import { createContext, useContext, type FC, type PropsWithChildren } from "hono/jsx";
 import { formatNumber, timeAgo } from "@/lib/format";
 import { Flight } from "./brand-mark";
 import { EyeIcon } from "./icons";
 
-export const ShareList: FC<PropsWithChildren> = ({ children }) => (
-  <section class="rounded-2xl border border-border bg-white shadow-paper">{children}</section>
+import { tagsForRows } from "@/lib/tags";
+
+const ListTags = createContext(new Map<string, string[]>());
+
+export const ShareList: FC<PropsWithChildren<{ rows?: { id: string }[] }>> = ({
+  children,
+  rows = [],
+}) => (
+  <ListTags.Provider value={tagsForRows(rows)}>
+    <section class="rounded-2xl border border-border bg-white shadow-paper">{children}</section>
+  </ListTags.Provider>
 );
 
 export const ShareListHead: FC<
@@ -48,6 +58,7 @@ export const EmptyState: FC<{ title: string; children: any }> = ({ title, childr
 );
 
 type ShareRowProps = {
+  tags: { kind: string; id: string };
   badge: any;
   body: any;
   meta?: any;
@@ -59,6 +70,7 @@ type ShareRowProps = {
 };
 
 export const ShareRow: FC<ShareRowProps> = ({
+  tags,
   badge,
   body,
   meta,
@@ -68,9 +80,12 @@ export const ShareRow: FC<ShareRowProps> = ({
   actions,
   status,
 }) => (
-  <div class="share-row grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 hover:bg-bg-sunken/40 sm:gap-x-4 sm:px-6 sm:py-4 min-[56rem]:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-7">
+  <div class="share-row grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 hover:bg-bg-sunken/40 sm:gap-x-4 sm:px-6 sm:py-4 min-[56rem]:grid-cols-[auto_minmax(14rem,1fr)_minmax(0,auto)] lg:gap-x-7">
     {badge}
-    {body}
+    <div class="min-w-0">
+      {body}
+      <TagLabels names={useContext(ListTags).get(tags.kind + ":" + tags.id) ?? []} />
+    </div>
     <div class="share-details col-span-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[56rem]:col-auto sm:gap-x-4 lg:gap-x-7">
       <div class="share-stats flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-muted tabular-nums sm:justify-end lg:gap-x-7">
         {status && (
@@ -85,7 +100,10 @@ export const ShareRow: FC<ShareRowProps> = ({
         </span>
         <span class="share-time min-[56rem]:w-16 min-[56rem]:text-right">{time}</span>
       </div>
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-1">{actions}</div>
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1">
+        <ItemTagsButton {...tags} />
+        {actions}
+      </div>
     </div>
   </div>
 );

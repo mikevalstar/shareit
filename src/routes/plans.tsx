@@ -1,3 +1,4 @@
+import { assign, assigned, tagName, tagList, uploadTags } from "@/lib/tags";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
@@ -73,19 +74,7 @@ function slugFromFilename(filename: string): string | null {
 const invalidOptions =
   "Optional tags (up to 32 names of 1–64 characters), dynamic: true|false, plus at most one of: a nonblank, single-line password up to 256 characters, password: null, or generatePassword: true";
 
-const tagName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .regex(/^[^\r\n]+$/)
-  .toLowerCase();
-const planTags = z
-  .array(tagName)
-  .max(32)
-  .transform((values) => [...new Set(values)])
-  .optional();
-
+const planTags = tagList.optional();
 function planOptions(
   raw: unknown,
 ): { dynamic?: boolean; tags?: string[]; change?: PasswordChange } | null {
@@ -140,12 +129,14 @@ export const planApi = new Hono();
 function listPlans(c: Context, filters: { from?: string; to?: string; tag?: string } = {}) {
   const pq = readPageQuery(c);
   const { from, to, tag } = filters;
-  const { title, slug, updatedAt, tags } = schema.plans;
+  const { title, slug, updatedAt } = schema.plans;
   const where = and(
     pq.q
       ? sql`(instr(lower(${title}), lower(${pq.q})) > 0 or instr(lower(${slug}), lower(${pq.q})) > 0)`
       : undefined,
-    tag ? sql`exists (select 1 from json_each(${tags}) where value = ${tag})` : undefined,
+    tag
+      ? sql`exists (select 1 from resource_tags where kind='plans' and resource=${schema.plans.id} and tag=${tag} and source!='dismissed')`
+      : undefined,
     from ? gte(updatedAt, new Date(from)) : undefined,
     to ? lt(updatedAt, new Date(Date.parse(to) + 86400000)) : undefined,
   );
@@ -194,11 +185,11 @@ planApi.get("/plans", (c) => {
     page: pq.page,
     pageSize: pq.limit,
     total,
-    plans: all.map(({ slug, title, size, tags, dynamic, passwordHash, createdAt, updatedAt }) => ({
+    plans: all.map(({ slug, title, size, id, dynamic, passwordHash, createdAt, updatedAt }) => ({
       slug,
       title,
       size,
-      tags,
+      tags: assigned("plans", id).map((t) => t.tag),
       dynamic,
       passwordProtected: !!passwordHash,
       createdAt,
@@ -243,7 +234,7 @@ planApi.post("/plans", async (c) => {
       id,
       slug,
       title: titleFromHtml(body.html, slug),
-      tags: body.options.tags,
+
       size: body.bytes.byteLength,
       storagePath,
       dataSecret: body.options.dynamic ? newId() : null,
@@ -252,6 +243,8 @@ planApi.post("/plans", async (c) => {
     })
     .run();
 
+  if (body.options.tags) assign("plans", id, body.options.tags, "agent");
+  uploadTags(c, "plans", id);
   const url = fullUrl("plan", slug);
   c.header("Cache-Control", "no-store");
   return c.json(
@@ -306,22 +299,25 @@ planApi.patch("/plans/:filename", async (c) => {
     ? await preparePassword(options.change)
     : { passwordHash: undefined, generatedPassword: undefined };
   const accessChanged = options.dynamic !== undefined || !!options.change;
-  const result = db
-    .update(schema.plans)
-    .set({
-      passwordHash,
-      dynamic: options.dynamic,
-      tags: options.tags,
-      dataSecret: accessChanged ? newId() : undefined,
-    })
-    .where(eq(schema.plans.slug, slug))
-    .returning({
-      id: schema.plans.id,
-      passwordHash: schema.plans.passwordHash,
-      dynamic: schema.plans.dynamic,
-    })
-    .get();
+  const result = !accessChanged
+    ? db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()
+    : db
+        .update(schema.plans)
+        .set({
+          passwordHash,
+          dynamic: options.dynamic,
+
+          dataSecret: accessChanged ? newId() : undefined,
+        })
+        .where(eq(schema.plans.slug, slug))
+        .returning({
+          id: schema.plans.id,
+          passwordHash: schema.plans.passwordHash,
+          dynamic: schema.plans.dynamic,
+        })
+        .get();
   if (!result) return c.json({ error: "Plan not found" }, 404);
+  if (options.tags) assign("plans", result.id, options.tags, "agent", true);
   if (accessChanged) revokeStreams(result.id);
   c.header("Cache-Control", "no-store");
   return c.json({

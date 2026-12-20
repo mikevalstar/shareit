@@ -1,6 +1,16 @@
 @import "tailwindcss";
 @source "../**/*.{ts,tsx}";
 
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-group(root) {
+    animation-duration: 150ms;
+  }
+}
+
 @custom-variant short (@media (max-height: 480px));
 @custom-variant compact (@media (480px < height <= 650px));
 

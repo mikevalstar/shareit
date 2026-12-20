@@ -7,6 +7,11 @@ without credentials. For a revision, find the original first and use its update 
 
 - [Search]({{SITE_URL}}/llms/search.txt) — Find shares across types, filter plans by tag or date, and recover URLs.
 
+## Tag uploads
+
+- [Tags]({{SITE_URL}}/llms/tags.txt) — On creation, use the upload context to supply private topic tags
+  through `X-Share-Tags` when useful. Reuse existing names or create new ones. Exclude Inbox.
+
 ## Publish or manage
 
 - [Plans]({{SITE_URL}}/llms/plans.txt) — Self-contained HTML reports, diagrams and demos, password protection, revisions and dynamic data.

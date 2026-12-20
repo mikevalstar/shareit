@@ -1,3 +1,4 @@
+import { uploadTags } from "@/lib/tags";
 import { and, asc, desc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -338,6 +339,7 @@ snippetApi.post("/snippets", async (c) => {
     files: toFiles(d.files),
   });
   const snip = snippetById(id);
+  uploadTags(c, "snippets", id);
   return snip ? c.json(snippetJson(snip), 201) : c.json({ error: "Snippet vanished" }, 500);
 });
 

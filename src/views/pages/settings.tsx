@@ -21,7 +21,10 @@ const skillTools = [
 ] as const;
 const STATUS_SCRIPT = await staticUrl("ollama-status.js");
 
-export const Settings: FC<{ shareKey: string }> = ({ shareKey }) => (
+export const Settings: FC<{ shareKey: string; queue: { pending: number; failed: number } }> = ({
+  shareKey,
+  queue,
+}) => (
   <Layout title="Settings" authed active="settings">
     <PageHero title="Settings" />
     <CreateBar>
@@ -162,6 +165,50 @@ export const Settings: FC<{ shareKey: string }> = ({ shareKey }) => (
       <script src={STATUS_SCRIPT} defer />
     </CreateBar>
     <ClipboardScript />
+    <CreateBar>
+      <form
+        method="post"
+        action="/admin/settings/auto-tags"
+        id="auto-tags"
+        class="flex flex-wrap items-center gap-3"
+      >
+        <strong>Auto-tagging</strong>
+        {process.env.AUTO_TAGS === "off" ? (
+          <span>Disabled</span>
+        ) : (
+          <>
+            <span class="text-sm text-text-muted">
+              {queue.pending} queued · {queue.failed} failed
+            </span>
+            <Button
+              size="sm"
+              type="submit"
+              name="action"
+              value="backfill"
+              variant="ghost"
+              onclick="return confirm('Send metadata for all eligible untagged shares to Ollama?')"
+            >
+              Tag untagged shares
+            </Button>
+            {queue.failed > 0 && (
+              <Button size="sm" type="submit" name="action" value="retry">
+                Retry failed
+              </Button>
+            )}
+            <a href="/admin/settings#auto-tags" class="text-sm text-primary">
+              Refresh
+            </a>
+          </>
+        )}
+      </form>
+      <p class="mt-2 text-sm text-text-muted">
+        Ollama uses share metadata to select existing tags only. Manage the vocabulary in{" "}
+        <a class="text-primary underline" href="/admin/tags">
+          Tags
+        </a>
+        . Inbox and protected plans are excluded. Owner and agent tags survive regeneration.
+      </p>
+    </CreateBar>
   </Layout>
 );
 

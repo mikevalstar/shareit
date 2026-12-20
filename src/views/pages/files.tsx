@@ -125,7 +125,7 @@ export const Files: FC<{
           </Button>
         </form>
       </CreateBar>
-      <ShareList>
+      <ShareList rows={rows}>
         <ShareListHead title={`Your ${plural}`} count={meta.total} noun={kind} matching={meta.q}>
           <PanelSearch basePath={base} q={meta.q} placeholder={`Search ${plural}…`} />
         </ShareListHead>
@@ -135,6 +135,7 @@ export const Files: FC<{
           const expired = !!(r.expiresAt && r.expiresAt <= now);
           return (
             <ShareRow
+              tags={{ kind: site ? "sites" : "files", id: r.id }}
               status={expired ? "Expired" : undefined}
               badge={<ShareThumbnail kind={kind} id={r.id} href={publicUrl(kind, r.slug)} />}
               body={

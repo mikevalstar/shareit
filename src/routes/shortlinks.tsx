@@ -1,3 +1,4 @@
+import { uploadTags } from "@/lib/tags";
 import { and, desc, eq, gt, isNull, like, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -329,6 +330,7 @@ linkApi.post("/links", async (c) => {
     .returning()
     .get();
   if (!previewImage(row)) void queueThumbnail(row);
+  uploadTags(c, "links", row.id);
   return c.json(linkJson(row), 201);
 });
 

@@ -1,3 +1,4 @@
+import { ItemTagsButton } from "@/components/item-tags";
 import type { FC } from "hono/jsx";
 import { cls } from "@/components/cls";
 import { FormError, FormPage, Submit } from "@/components/form-page";
@@ -65,7 +66,10 @@ export const PollForm: FC<{ values: PollFormValues; error?: string }> = ({ value
       >
         {error && <FormError>{error}</FormError>}
         <div>
-          <Label for="title">Question</Label>
+          <div class="flex items-center justify-between">
+            <Label for="title">Question</Label>
+            {v.id && <ItemTagsButton kind="polls" id={v.id} />}
+          </div>
           <Input
             id="title"
             name="title"

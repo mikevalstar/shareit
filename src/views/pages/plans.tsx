@@ -1,3 +1,4 @@
+import { ItemTagsButton } from "@/components/item-tags";
 import type { FC } from "hono/jsx";
 import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
@@ -65,7 +66,7 @@ export const Plans: FC<{
       }
     />
 
-    <ShareList>
+    <ShareList rows={rows}>
       <ShareListHead title="Published plans" count={meta.total} noun="plan" matching={meta.q}>
         <PanelSearch basePath="/admin/plans" q={meta.q} placeholder="Search title or URL…" />
       </ShareListHead>
@@ -74,6 +75,7 @@ export const Plans: FC<{
         const url = fullUrl("plan", row.slug);
         return (
           <ShareRow
+            tags={{ kind: "plans", id: row.id }}
             badge={<ShareThumbnail kind="plan" id={row.id} href={`/p/${row.slug}.html`} />}
             body={
               <RowBody
@@ -305,6 +307,7 @@ export const PlanData: FC<{
         lede={`${total} ${total === 1 ? "document" : "documents"} · ${formatSize(used)} of ${formatSize(maxBytes)}${plan.dynamic ? "" : " · runtime off"}`}
         cta={
           <div class="flex flex-wrap gap-2">
+            <ItemTagsButton kind="plans" id={plan.id} />
             <LinkButton href="/admin/plans" variant="ghost">
               All plans
             </LinkButton>

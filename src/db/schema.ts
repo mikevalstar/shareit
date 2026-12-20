@@ -92,7 +92,6 @@ export const plans = sqliteTable(
     id: text("id").primaryKey(),
     slug: text("slug").notNull().unique(),
     title: text("title").notNull(),
-    tags: text("tags", { mode: "json" }).$type<string[]>().notNull().default([]),
     passwordHash: text("password_hash"),
     dataSecret: text("data_secret"),
     dynamic: integer("dynamic", { mode: "boolean" }).notNull().default(false),
@@ -256,3 +255,31 @@ export const sessions = sqliteTable("sessions", {
   expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
   createdAt: ts(),
 });
+
+export const tags = sqliteTable("tags", {
+  name: text("name").primaryKey(),
+});
+
+export const resourceTags = sqliteTable(
+  "resource_tags",
+  {
+    kind: text("kind").notNull(),
+    resource: text("resource").notNull(),
+    tag: text("tag")
+      .notNull()
+      .references(() => tags.name, { onUpdate: "cascade", onDelete: "cascade" }),
+    source: text("source", { enum: ["manual", "agent", "auto", "dismissed"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.resource, t.tag] }), index("tag_lookup").on(t.tag)],
+);
+
+export const tagJobs = sqliteTable(
+  "tag_jobs",
+  {
+    kind: text("kind").notNull(),
+    resource: text("resource").notNull(),
+    status: text("status").notNull().default("pending"),
+    createdAt: ts(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.resource] })],
+);

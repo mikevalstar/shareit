@@ -1,3 +1,4 @@
+import { ItemTagsButton } from "@/components/item-tags";
 import type { FC } from "hono/jsx";
 import { Card } from "@/components/card";
 import { cls } from "@/components/cls";
@@ -38,6 +39,7 @@ export const PollResults: FC<PollResultsProps> = (p) => {
         }
         cta={
           <>
+            <ItemTagsButton kind="polls" id={p.id} />
             <LinkButton
               href={`/admin/polls/${p.id}/results.png`}
               download={`${p.slug}-results.png`}

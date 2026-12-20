@@ -146,7 +146,7 @@ export const Links: FC<{
         </form>
         <script src={editorSrc} defer />
       </CreateBar>
-      <ShareList>
+      <ShareList rows={rows}>
         <ShareListHead title="Your links" count={meta.total} noun="link" matching={meta.q}>
           <PanelSearch basePath="/admin/links" q={meta.q} placeholder="Search links…" />
         </ShareListHead>
@@ -159,6 +159,7 @@ export const Links: FC<{
             .join(" · ");
           return (
             <ShareRow
+              tags={{ kind: "links", id: r.id }}
               status={expired ? "Expired" : undefined}
               badge={
                 <ShareThumbnail kind="shortlink" id={r.id} href={`/${r.slug}`} image={r.image} />

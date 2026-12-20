@@ -56,7 +56,7 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
       }
     />
 
-    <ShareList>
+    <ShareList rows={rows}>
       <ShareListHead title="Your albums" count={meta.total} noun="album" matching={meta.q}>
         <PanelSearch basePath="/admin/albums" q={meta.q} placeholder="Search slug or title…" />
       </ShareListHead>
@@ -66,6 +66,7 @@ export const Albums: FC<{ rows: AlbumRow[]; now: Date; meta: PageMetaView }> = (
         const expired = !!(r.expiresAt && r.expiresAt <= now);
         return (
           <ShareRow
+            tags={{ kind: "albums", id: r.id }}
             status={expired ? "Expired" : undefined}
             badge={<ShareThumbnail kind="album" id={r.id} href={`/admin/albums/${r.id}`} />}
             body={

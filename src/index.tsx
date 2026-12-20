@@ -1,3 +1,5 @@
+import { runTagJob, validateUploadTags } from "./lib/tags";
+import { tagsAdmin, tagsApi } from "./routes/tags";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/bun";
 import { createSession, destroySession, isAuthed, verifyPassword } from "./lib/auth";
@@ -32,6 +34,7 @@ async function agentAsset(file: string) {
 
 const guides = [
   "search",
+  "tags",
   "plans",
   "polls",
   "albums",
@@ -66,6 +69,7 @@ app.post("/logout", (c) => {
 });
 
 app.route("/admin", admin);
+app.route("/admin", tagsAdmin);
 app.route("/admin", shortlinksAdmin);
 app.route("/admin", filesAdmin);
 app.route("/admin", sitesAdmin);
@@ -76,6 +80,8 @@ app.route("/admin", pollsAdmin);
 app.route("/admin", albumsAdmin);
 
 app.use("/api/*", requireShareKey);
+app.use("/api/*", validateUploadTags);
+app.route("/api", tagsApi);
 app.route("/api", planApi);
 app.route("/api", pollApi);
 app.route("/api", albumApi);
@@ -99,6 +105,13 @@ const sweepSites = () =>
   cleanExpiredSites().catch((error) => console.error("Site cleanup failed", error));
 void sweepSites();
 setInterval(sweepSites, 60_000).unref();
+
+if (process.env.NODE_ENV !== "test" && process.env.AUTO_TAGS !== "off") {
+  setInterval(
+    () => void runTagJob().catch(() => console.error("Tag queue unavailable")),
+    3000,
+  ).unref();
+}
 
 const port = Number(process.env.PORT ?? 3000);
 console.log(`shareit listening on http://localhost:${port}`);

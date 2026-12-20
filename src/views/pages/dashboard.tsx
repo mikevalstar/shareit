@@ -179,7 +179,7 @@ export const Dashboard: FC<{
         ))}
       </div>
 
-      <ShareList>
+      <ShareList rows={items}>
         <ShareListHead title="Recent shares" count={meta.total} noun="item" matching={meta.q}>
           <div class="flex items-center gap-2 sm:gap-3 [&_search]:min-w-0 [&_search]:flex-1 [&_form]:max-w-full">
             <PanelSearch basePath="/admin" q={meta.q} placeholder="Search all shares…" />
@@ -216,6 +216,7 @@ export const Dashboard: FC<{
             const url = fullUrl(it.kind, it.slug);
             return (
               <ShareRow
+                tags={{ kind: it.kind === "shortlink" ? "links" : it.kind + "s", id: it.id }}
                 badge={
                   <ShareThumbnail
                     kind={it.kind}

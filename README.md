@@ -162,6 +162,29 @@ the agent runs and point it at that URL, and it can share on your behalf.
 Admin Settings offers copyable installation commands for Codex, Claude Code, Grok Build, Antigravity and GitHub Copilot and a public download at
 `/skills/shareit/SKILL.md`. The skill reads the live guide and contains no credentials.
 
+### Private tags
+
+The [starter migration](drizzle/0013_starter_tags.sql) adds 100 topics once, without replacing
+custom tags. Ollama extracts keywords independently and only assigns existing tag names.
+When nothing matches, it leaves the item without automatic tags. Admins and uploading agents
+can still create new tags. Deleting a starter tag removes it until explicitly recreated.
+
+Admin → Tags manages one vocabulary across all share types and Inbox. Select a tag to rename,
+merge or delete it everywhere. The counts show how many items use each tag. Use the tag
+button on a share, Inbox item or album photo to add or remove tags. Removing a tag suppresses
+that suggestion on future automatic runs.
+
+For new API uploads include `X-Share-Tags: ["topic","project"]`. New names are created automatically.
+See [the tags guide](src/assets/llms/tags.txt) for listing and adding tags to existing shares.
+
+Run `bun run db:migrate` to migrate existing plan tags and install SQLite triggers for queueing
+and cleanup. Schema push alone does not install triggers. New uploads queue background work
+for the configured Ollama text model. It receives bounded metadata (including filenames,
+titles, descriptions, link hostname/path and explicitly assigned tags), never file contents or votes.
+Inbox and protected plans are excluded from automatic jobs. Set `AUTO_TAGS=off` to pause the
+worker. Pending jobs survive restarts. Use Admin → Settings → Auto-tagging to retry failures or queue untagged items.
+Agent and manual assignments are preserved during automatic regeneration.
+
 ### Plans
 
 The share key grants access to **all plans**, including password-protected originals.

@@ -1,3 +1,4 @@
+import { uploadTags } from "@/lib/tags";
 import { downloadZip } from "client-zip";
 import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
@@ -563,6 +564,7 @@ albumApi.post("/albums", async (c) => {
     })
     .returning()
     .get();
+  uploadTags(c, "albums", album.id);
   return c.json(albumJson(album), 201);
 });
 
@@ -603,6 +605,7 @@ albumApi.post("/albums/:slug/photos", async (c) => {
   if (!album) return c.json({ error: "Album not found" }, 404);
   const result = await ingest(album.id, (await c.req.parseBody()).file);
   if ("error" in result) return c.json({ error: result.error }, result.status);
+  uploadTags(c, "photos", result.photo.id);
   return c.json(photoJson(album, result.photo), 201);
 });
 

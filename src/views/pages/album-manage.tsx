@@ -1,3 +1,4 @@
+import { ItemTagsButton } from "@/components/item-tags";
 import type { FC } from "hono/jsx";
 import { Button } from "@/components/button";
 import { Card } from "@/components/card";
@@ -89,6 +90,7 @@ export const AdminPhotoTile: FC<{ albumId: string; photo: AdminPhoto; position: 
       <span class="block truncate">
         {formatNumber(p.views)} views · {formatNumber(p.downloads)} downloads
       </span>
+      <ItemTagsButton kind="photos" id={p.id} />
       <div class="mt-2 flex justify-between border-t border-border pt-1 group-only:hidden">
         <IconButton
           type="button"
@@ -121,6 +123,7 @@ export const AlbumManage: FC<AlbumManageProps> = (p) => (
       lede={`${p.photos.length} photo${p.photos.length === 1 ? "" : "s"} · ${formatSize(p.totalBytes)}`}
       cta={
         <>
+          <ItemTagsButton kind="albums" id={p.id} />
           <LinkButton href={`/a/${p.slug}`}>
             <ArrowUpRightIcon /> Open album
           </LinkButton>

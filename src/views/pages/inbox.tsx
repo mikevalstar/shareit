@@ -48,13 +48,14 @@ export const Inbox: FC<{
       }
     />
 
-    <ShareList>
+    <ShareList rows={rows}>
       <ShareListHead title="Received" count={meta.total} noun="item" matching={meta.q}>
         <PanelSearch basePath="/admin/inbox" q={meta.q} placeholder="Search inbox…" />
       </ShareListHead>
 
       {rows.map((r) => (
         <ShareRow
+          tags={{ kind: "inbox", id: r.id }}
           badge={<ShareThumbnail kind="inbox" id={r.id} href={`/admin/inbox/${r.id}/download`} />}
           body={
             <RowBody

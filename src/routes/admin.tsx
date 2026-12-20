@@ -17,7 +17,10 @@ admin.use("*", requireAuth);
 
 admin.get("/settings", (c) => {
   c.header("Cache-Control", "private, no-store");
-  return c.html(<Settings shareKey={getOrCreateShareKey()} />);
+  const queue = db.all<{ pending: number; failed: number }>(
+    sql`select count(*) filter(where status='pending') pending,count(*) filter(where status='failed') failed from tag_jobs`,
+  )[0]!;
+  return c.html(<Settings shareKey={getOrCreateShareKey()} queue={queue} />);
 });
 
 admin.get("/settings/ollama", async (c) => {
