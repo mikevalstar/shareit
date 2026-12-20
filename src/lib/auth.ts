@@ -1,3 +1,4 @@
+import { cookieName } from "./config";
 import argon2 from "argon2";
 import { and, eq, gt } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
@@ -5,7 +6,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { db, schema } from "@/db";
 import { newId } from "./ids";
 
-const COOKIE = "shareit_sid";
+const COOKIE = cookieName("shareit_sid");
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 
 export async function verifyPassword(password: string): Promise<boolean> {

@@ -11,3 +11,8 @@ export function fullUrl(kind: string, slug: string): string {
   if (kind === "album") return `${siteUrl}/a/${slug}`;
   return `${siteUrl}/s/${slug}`;
 }
+
+// Browsers share cookies across ports on the same host.
+export function cookieName(name: string) {
+  return process.env.SHAREIT_WORKTREE === "1" ? `${name}_${process.env.PORT}` : name;
+}

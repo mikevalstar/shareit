@@ -48,6 +48,26 @@ bun dev
 
 Visit `http://localhost:3213`, log in, and start sharing.
 
+### T3 Code worktrees
+
+Choose **New worktree** from a branch containing [t3.json](t3.json). T3 runs
+`bun run worktree:setup` before starting the agent. For a manually created Git
+worktree, run the same command from its root. Use **Dev** or `bun dev` to start
+the app and **Test** or `bun test` to run the suite.
+
+Setup installs locked dependencies, creates a private ignored `.env`, migrates
+`data/worktree.db`, seeds sample shares and builds CSS. The generated `PUBLIC_URL`
+uses a free loopback port. Sign in with `WORKTREE_PASSWORD` from that worktree’s
+`.env`. Keep that file local. Admin, voter and plan cookies use the port as a suffix.
+If the port is taken later, update both `PORT` and `PUBLIC_URL` before restarting.
+Background tagging and link screenshots start disabled.
+
+`bun run db:seed` applies pending migrations and inserts the samples once. Repeating
+setup preserves edits and deletions. For a fresh dataset, start a new worktree.
+The samples include linked pages, downloads, inbox messages, a multi-file snippet,
+polls with votes, a photo album, tags and dashboard history. See [AGENTS.md](AGENTS.md)
+for the Agent Browser login and verification workflow.
+
 ### Optional AI suggestions for short links and snippets
 
 Paste a destination into the admin Links form. The original preview appears

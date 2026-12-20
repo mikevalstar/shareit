@@ -114,7 +114,8 @@ if (process.env.NODE_ENV !== "test" && process.env.AUTO_TAGS !== "off") {
 }
 
 const port = Number(process.env.PORT ?? 3000);
-console.log(`shareit listening on http://localhost:${port}`);
+const hostname = process.env.SHAREIT_WORKTREE === "1" ? "127.0.0.1" : undefined;
+console.log(`shareit listening on http://${hostname ?? "localhost"}:${port}`);
 
 // Above the 20 s ping of dynamic plan event streams; Bun defaults to 10 s.
-export default { port, fetch: app.fetch, idleTimeout: 60 };
+export default { port, hostname, fetch: app.fetch, idleTimeout: 60 };

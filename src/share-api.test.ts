@@ -12,6 +12,7 @@ process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = "temporary-admin-test-key";
 process.env.LINK_SCREENSHOTS = "off";
 process.env.NODE_ENV = "test";
+delete process.env.AUTO_TAGS;
 process.env.FILE_MAX_BYTES = "1024";
 process.env.PUBLIC_URL = "https://share.test";
 
