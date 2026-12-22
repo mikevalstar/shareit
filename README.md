@@ -23,6 +23,8 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
   GPS when present. Visitors can switch between original proportions and square crops.
   Photos start in capture order and the owner can drag to reorder them. Visitors can download one original
   or the whole album as a streamed zip.
+- **Visitors** at `/admin/visitors` — a private map of where views came from, by city, region or
+  country, with the latest visits listed below. Bots and your own network are left out until you include them.
 - Single-user admin (argon2 password from env, cookie sessions, 10 sign-in attempts per IP every 15 minutes).
 - Responsive Tailwind v4 interface with locally hosted DM Sans and Fraunces fonts.
 
@@ -47,6 +49,22 @@ bun dev
 ```
 
 Visit `http://localhost:3213`, log in, and start sharing.
+
+### Visitor locations
+
+Turn on **Add visitor location headers** in Cloudflare (Rules → Settings → Managed Transforms)
+for the domain. Shareit stores the location Cloudflare sends with each view. It never looks up an
+address itself, so without those headers views are counted but not mapped.
+
+To locate views recorded before that, run this once on the server, after `bun run db:migrate`:
+
+```bash
+bun run backfill-locations
+```
+
+It downloads the current [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) database,
+fills in views that have an IP and no location, and keeps nothing on disk. Rerunning is safe.
+Locations are approximate, and VPNs and mobile networks can be far off.
 
 ### T3 Code worktrees
 

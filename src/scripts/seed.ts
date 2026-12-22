@@ -206,6 +206,56 @@ async function seed() {
   ] as const) {
     db.insert(s.resourceTags).values({ kind, resource, tag, source: "manual" }).run();
   }
+  const browser =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36";
+  const visitors = [
+    {
+      ip: "192.0.2.10",
+      userAgent: browser,
+      country: "CA",
+      region: "Ontario",
+      city: "Toronto",
+      lat: 43.65,
+      lon: -79.38,
+    },
+    {
+      ip: "192.0.2.24",
+      userAgent: browser,
+      country: "CA",
+      region: "Quebec",
+      city: "Montréal",
+      lat: 45.5,
+      lon: -73.57,
+    },
+    {
+      ip: "198.51.100.7",
+      userAgent: browser,
+      country: "GB",
+      region: "England",
+      city: "London",
+      lat: 51.51,
+      lon: -0.13,
+    },
+    {
+      ip: "198.51.100.90",
+      userAgent: browser,
+      country: "JP",
+      region: "Tokyo",
+      city: "Tokyo",
+      lat: 35.68,
+      lon: 139.69,
+    },
+    {
+      ip: "203.0.113.5",
+      userAgent: "Slackbot-LinkExpanding 1.0",
+      country: "US",
+      region: "Virginia",
+      city: "Ashburn",
+      lat: 39.04,
+      lon: -77.49,
+    },
+    { ip: "203.0.113.77", userAgent: browser },
+  ];
   for (const [kind, resourceId, action, count] of [
     ["shortlink", "guide", "visit", 21],
     ["album", "outdoors", "view", 14],
@@ -222,6 +272,7 @@ async function seed() {
           resourceId,
           action,
           createdAt: ago((i / count) ** 2 * 3),
+          ...visitors[i % visitors.length],
         })),
       )
       .run();

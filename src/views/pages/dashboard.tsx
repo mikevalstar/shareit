@@ -106,7 +106,14 @@ export const Dashboard: FC<{
         <section class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-4 sm:flex sm:flex-col sm:items-stretch sm:justify-between rounded-3xl border border-border bg-white p-5 shadow-paper sm:p-7">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 sm:justify-between">
             <h2 class="text-sm max-sm:text-xs font-medium text-text-muted max-sm:w-full">
-              Views · Last 7 days
+              <a
+                class="underline decoration-border-hover underline-offset-4 hover:text-primary"
+                href="/admin/visitors"
+                title="See where views come from"
+              >
+                Views
+              </a>{" "}
+              · Last 7 days
             </h2>
             {delta !== 0 && trend.lastWeek > 0 && (
               <span

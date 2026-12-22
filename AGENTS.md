@@ -51,6 +51,8 @@ bun run db:push          # apply schema directly to SQLite (dev; drizzle-kit via
 bun run db:generate      # generate migration SQL from schema diff
 bun run db:migrate       # apply drizzle/ migrations via bun:sqlite (src/scripts/migrate.ts)
 
+bun run backfill-locations   # one-off: locate old events from their IPs (downloads DB-IP City Lite)
+
 bun run hash-password '<pw>'   # prints a paste-ready ADMIN_PASSWORD_HASH line
 
 bun test                 # API tests against a throwaway DB + upload dir
@@ -88,6 +90,7 @@ src/
   lib/
     auth.ts           argon2 verify, session create/destroy, requireAuth middleware
     track.ts          inserts a row into `events` for every public hit
+    visitors.ts       filters and groups events by place for the visitor map
     ids.ts            nanoid generators (newId, newSlug)
     config.ts         siteUrl + fullUrl helpers (read PUBLIC_URL)
     markdown.ts       marked + sanitize-html (agents author polls and albums, so no scripts reach the page)
@@ -108,6 +111,7 @@ src/
     plans.tsx         /admin/plans (+ data view), /api/plans, public /p/:slug.html and /p/:slug/api
     polls.tsx         /admin/polls (+ results, CSV), /api/polls, public /poll/:slug view/vote/og.png
     albums.tsx        /admin/albums (upload, reorder), /api/albums, public /a/:slug grid, photo, zip
+    visitors.tsx      /admin/visitors map of where views came from
   components/         One component per file (shadcn-style, flat). Primitives:
                       button, link-button, icon-button, card, label, help, input,
                       textarea, input-group, pill, kbd, brand-mark, sr-only, cls.
@@ -123,6 +127,7 @@ src/
   scripts/
     hash-password.ts  CLI: argon2id hash with $ pre-escaped for .env
     migrate.ts        applies drizzle/ migrations with the bun:sqlite migrator
+    backfill-locations.ts  one-off: fills event locations recorded before the Cloudflare headers
 ```
 
 ### Imports
@@ -136,6 +141,19 @@ In `src/index.tsx`, `shortlinkPublic` is mounted **last** because it owns the ca
 ### Tracking
 
 Every public-facing handler calls `track(c, kind, resourceId, action)` before responding. This writes to the `events` table (IP from `x-forwarded-for`/`x-real-ip`, UA, referer). View counts in the dashboard are computed with a `count(*)` per resource against this table — keep that in mind if scale matters; a denormalized counter would be the next step.
+
+### Visitors
+
+The owner should be able to see roughly where a share is being opened, and whether the person it was
+sent to has looked at it. Bots and the owner's own visits would drown that out, so both are hidden by
+default and one click away.
+
+Location comes from Cloudflare's visitor location headers and is stored on the event at request time.
+Nothing looks up an IP while serving, and no visitor IP goes to a third party. Events from before the
+headers were filled once from DB-IP by [`backfill-locations.ts`](src/scripts/backfill-locations.ts);
+its license requires the credit link on the page. Bots are recognised from the stored user agent on
+read, so a better list also improves old data. "Your visits" means the network the admin is viewing
+from now, not a stored identity. The map is server-rendered over [`public/world.svg`](public/world.svg), with no map library or tiles.
 
 ### Polls
 

@@ -120,6 +120,13 @@
       "when": 1797777138936,
       "tag": "0016_share_search",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797981460096,
+      "tag": "0017_event_locations",
+      "breakpoints": true
     }
   ]
 }

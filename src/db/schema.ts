@@ -4,6 +4,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
@@ -249,6 +250,11 @@ export const events = sqliteTable(
     ip: text("ip"),
     userAgent: text("user_agent"),
     referer: text("referer"),
+    country: text("country"),
+    region: text("region"),
+    city: text("city"),
+    lat: real("lat"),
+    lon: real("lon"),
     createdAt: ts(),
   },
   (t) => ({
@@ -307,7 +313,9 @@ export const searchItems = sqliteTable(
   "search_items",
   {
     id: integer("id").primaryKey(),
-    kind: text("kind").notNull(),
+    kind: text("kind", {
+      enum: ["links", "files", "sites", "snippets", "plans", "polls", "albums"],
+    }).notNull(),
     resource: text("resource").notNull(),
     slug: text("slug").notNull(),
     label: text("label").notNull(),

@@ -2107,3 +2107,62 @@ describe("share metadata search", () => {
     expect(new Set([...first.results, ...second.results].map((r) => r.slug)).size).toBe(51);
   });
 });
+
+describe("visitor map", () => {
+  const BROWSER =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36";
+  const page = async (query: string, ip = "198.51.100.200") => {
+    const res = await request(`/admin/visitors?${query}`, {
+      headers: { "X-API-Key": "temporary-admin-test-key", "X-Forwarded-For": ip },
+    });
+    expect(res.status).toBe(200);
+    return res.text();
+  };
+
+  test("groups located views, and hides bots and the viewer's network until asked", async () => {
+    const created = await json(
+      await call("POST", "/api/links", {
+        json: { target: "https://example.com", slug: "map-test", title: "Map test" },
+      }),
+    );
+    const share = `share=links:${created.id}`;
+    const hit = (ip: string, city: string, headers: Record<string, string> = {}) =>
+      request("/map-test", {
+        redirect: "manual",
+        headers: {
+          "User-Agent": BROWSER,
+          "X-Forwarded-For": ip,
+          "CF-IPCountry": "CA",
+          "CF-Region": "Quebec",
+          "CF-IPCity": Buffer.from(city).toString("latin1"),
+          "CF-IPLatitude": "45.5",
+          "CF-IPLongitude": "-73.5",
+          ...headers,
+        },
+      });
+    await hit("192.0.2.1", "Montréal");
+    await hit("192.0.2.2", "Montreal");
+    await hit("192.0.2.3", "Laval", { "User-Agent": "Slackbot-LinkExpanding 1.0" });
+    await hit("2001:db8:1:2::a", "Gatineau");
+    await hit("192.0.2.4", "Nowhere", { "CF-IPCountry": "XX" });
+
+    const cities = await page(share);
+    expect(cities).toContain("4 views from 4 visitors in 1 country, 1 without a location.");
+    expect(cities).not.toContain("Laval");
+    expect(cities).toContain("Gatineau");
+    expect(cities).not.toContain("Nowhere");
+    // Accented and plain spellings are one place.
+    expect(cities.match(/<strong[^>]*>2 views<\/strong>Montreal, Quebec, Canada/g)).toHaveLength(1);
+
+    expect(await page(`${share}&bots=1`)).toContain("Laval");
+    // Another address in the viewer's /64 is still the viewer.
+    expect(await page(share, "2001:db8:1:2::b")).not.toContain("Gatineau");
+    expect(await page(`${share}&mine=1`, "2001:db8:1:2::b")).toContain("Gatineau");
+    expect(await page(`${share}&level=country`)).toContain('<strong class="block text-sm">3 views');
+    await page("level=nope&days=-1&share=x");
+  });
+
+  test("needs an admin", async () => {
+    expect((await request("/admin/visitors")).headers.get("location")).toBe("/login");
+  });
+});
