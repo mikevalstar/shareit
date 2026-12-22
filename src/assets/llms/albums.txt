@@ -14,7 +14,7 @@ Titles must be nonblank and at most 200 characters. Descriptions allow up to 10,
 Fields (JSON):
 
 - `title` (string, required).
-- `description` (string or null) — Markdown or HTML shown above the grid.
+- `description` (string or null) — Markdown or formatting HTML shown above the grid. Scripts and styles are removed.
 - `slug` (string) — custom URL part, letters/numbers/`-`/`_`, max 40. Random if omitted.
 - `expiresAt` (ISO 8601 with offset, or null) — after this the album is gone publicly. `null` = never.
 

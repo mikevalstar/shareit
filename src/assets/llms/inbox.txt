@@ -12,4 +12,5 @@ curl -sS -D - -o /dev/null -F 'file=@report.pdf' --form-string 'note=For review'
 ```
 
 Check the redirect Location before reporting success. Only `/inbox?ok=1` confirms delivery.
-An `err` of `empty`, `too-large` or `rate` indicates failure. A successful upload has no public URL.
+An `err` of `empty`, `too-large` or `rate` indicates failure. `rate` means the inbox
+has reached its hourly limit of 30 uploads, shared by all senders; try again later. A successful upload has no public URL.

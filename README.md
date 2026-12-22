@@ -10,7 +10,7 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
 - **Sites** at `/sites/<slug>/` — deploy a ZIP as one static site with page view tracking.
 - **Files** at `/f/<slug>` — uploads stored on disk, downloads tracked.
 - **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted with Shiki. Visitors can wrap long lines and copy individual files. Link previews show the title and file count.
-- **Inbox** at `/inbox` — a public file drop with private admin downloads.
+- **Inbox** at `/inbox` — a public file drop with private admin downloads, limited to 30 uploads an hour across all senders.
 - **Plans** at `/p/<slug>.html` — HTML documents pushed by API and updated in place.
 - **Polls** at `/poll/<slug>` — single- or multi-choice, Markdown/HTML options, results that update live.
   Voters name themselves once and are remembered by cookie, so they can change their vote
@@ -23,7 +23,7 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
   GPS when present. Visitors can switch between original proportions and square crops.
   Photos start in capture order and the owner can drag to reorder them. Visitors can download one original
   or the whole album as a streamed zip.
-- Single-user admin (argon2 password from env, cookie sessions).
+- Single-user admin (argon2 password from env, cookie sessions, 10 sign-in attempts per IP every 15 minutes).
 - Responsive Tailwind v4 interface with locally hosted DM Sans and Fraunces fonts.
 
 ## Setup
@@ -323,10 +323,10 @@ most 12 hours, bounded by the password unlock. A password change or runtime togg
 existing tokens and closes live subscriptions. Reload to reconnect. Trusted agents can use
 the global `X-Share-Key` directly for all plans, including protected ones. Never embed it in HTML.
 
-Plan rate limits use the socket address. Behind a reverse proxy, set `PLAN_TRUSTED_PROXY`
-to the exact peer IP only if that proxy overwrites `X-Real-IP`. For a Cloudflare Tunnel
+Plan and sign-in limits use the socket address. Behind a reverse proxy, set `PLAN_TRUSTED_PROXY`
+to the exact peer IP (a proxy dialing `localhost` may connect from `::1`) only if that proxy overwrites `X-Real-IP`. For a Cloudflare Tunnel
 that overwrites `CF-Connecting-IP`, also set `PLAN_PROXY_HEADER=cf-connecting-ip`.
-Otherwise visitors behind the proxy share one client budget. Stream state, rate limits and
+Otherwise visitors behind the proxy share one client budget, and a stranger can lock you out of signing in. Stream state, rate limits and
 leases live in memory and assume a single Bun process.
 
 Run `bun test` for the full suite or `bun test src/plan-isolation.test.ts` to check three plans

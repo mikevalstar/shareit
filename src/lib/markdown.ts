@@ -1,20 +1,33 @@
 import { Marked } from "marked";
+import sanitizeHtml from "sanitize-html";
 
-/* Raw HTML passes through untouched: only the admin authors poll content.
-   Links open in a new tab so voters don't lose their half-filled ballot. */
 const md = new Marked({
   async: false,
-  renderer: {
-    link({ href, title, tokens }) {
-      const text = this.parser.parseInline(tokens);
-      const t = title ? ` title="${title}"` : "";
-      return `<a href="${href}"${t} target="_blank" rel="noopener noreferrer">${text}</a>`;
-    },
-  },
+  // Sanitizing removes form controls, so task lists use symbols.
+  renderer: { checkbox: ({ checked }) => (checked ? "☑ " : "☐ ") },
 });
 
-export const renderMarkdown = (src: string) => md.parse(src) as string;
-export const renderInline = (src: string) => md.parseInline(src) as string;
+/* Agents holding only the share key write this content, and it renders on the admin's origin.
+   Keep formatting HTML; drop scripts, handlers, styles and classes (which could overlay the page).
+   Links open in a new tab so voters don't lose their half-filled ballot. */
+const sanitize = (html: string) =>
+  sanitizeHtml(html, {
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, "img", "del", "ins", "details", "summary"],
+    allowedAttributes: {
+      a: ["href", "title", "target", "rel"],
+      img: ["src", "alt", "title", "width", "height"],
+      th: ["align", "colspan", "rowspan"],
+      td: ["align", "colspan", "rowspan"],
+      ol: ["start"],
+    },
+    allowedSchemes: ["http", "https", "mailto", "tel"],
+    transformTags: {
+      a: sanitizeHtml.simpleTransform("a", { target: "_blank", rel: "noopener noreferrer" }),
+    },
+  });
+
+export const renderMarkdown = (src: string) => sanitize(md.parse(src) as string);
+export const renderInline = (src: string) => sanitize(md.parseInline(src) as string);
 
 const ENTITIES: Record<string, string> = {
   "&amp;": "&",

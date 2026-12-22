@@ -35,7 +35,7 @@ import {
 } from "@/lib/plan-password";
 import { planStream, revokeStreams } from "@/lib/plan-stream";
 import { hasShareKey } from "@/lib/share-key";
-import { planClient, track } from "@/lib/track";
+import { trustedClient, track } from "@/lib/track";
 import { type PlanRow, Plans } from "@/views/pages";
 import { PlanData, PlanGate } from "@/views/pages/plans";
 
@@ -451,7 +451,7 @@ export const planPublic = new Hono();
 const failures = new Map<string, number>();
 setInterval(() => failures.clear(), 60_000).unref();
 const guardPlanAccess: MiddlewareHandler = async (c, next) => {
-  const client = planClient(c);
+  const client = trustedClient(c);
   const unlock = c.req.method === "POST" && !!c.req.param("filename");
   const key = `${unlock ? "unlock" : "access"}:${client}`;
   const limit = unlock ? 12 : 60;
@@ -590,7 +590,7 @@ planPublic.post(
     }
     try {
       c.header("Cache-Control", "no-store");
-      return c.json(runDbRequest(plan.row.id, planClient(c), request.data));
+      return c.json(runDbRequest(plan.row.id, trustedClient(c), request.data));
     } catch (error) {
       if (error instanceof DbError) return dbFail(c, error);
       throw error;

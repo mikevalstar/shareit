@@ -748,6 +748,93 @@ test("poll edits reject unknown and repeated IDs without losing votes", async ()
   });
 });
 
+test("poll and album content keeps formatting but cannot run script", async () => {
+  const attack = `**Bold** [site](https://example.com) <img src="x" onerror="alert(1)">
+<script>alert(2)</script><a href="javascript:alert(3)">bad</a><i class="fixed" style="color:red">i</i>`;
+  const poll = await json(
+    await call("POST", "/api/polls", {
+      json: { title: "Safe", description: attack, options: [attack, "Other"] },
+    }),
+  );
+  const album = await json(
+    await call("POST", "/api/albums", { json: { title: "Safe", description: attack } }),
+  );
+  const results = await app.fetch(
+    new Request(`http://localhost/admin/polls/${poll.id}/results`, {
+      headers: { "X-API-Key": process.env.ADMIN_API_KEY! },
+    }),
+  );
+  expect(results.status).toBe(200);
+  for (const res of [await visit(poll.url), await visit(album.url), results]) {
+    const html = await res.text();
+    expect(html).toContain("<strong>Bold</strong>");
+    expect(html).toContain(
+      '<a href="https://example.com" target="_blank" rel="noopener noreferrer">site</a>',
+    );
+    expect(html).toContain("<i>i</i>");
+    expect(html).not.toMatch(/onerror|alert\(|javascript:/);
+  }
+});
+
+test("sign-in attempts are limited per IP and reset after success", async () => {
+  const previous = process.env.ADMIN_PASSWORD_HASH;
+  process.env.ADMIN_PASSWORD_HASH = await (await import("argon2")).default.hash("right");
+  const login = async (address: string, password: string) => {
+    const req = new Request("http://localhost/login", {
+      method: "POST",
+      // Untrusted forwarding headers must not buy extra attempts.
+      headers: { "X-Forwarded-For": crypto.randomUUID(), "X-Real-IP": "203.0.113.9" },
+      body: new URLSearchParams({ password }),
+    });
+    return (await app.fetch(req, { requestIP: () => ({ address }) })).status;
+  };
+  const wrong = (address: string, count: number) =>
+    Promise.all(Array.from({ length: count }, () => login(address, "wrong")));
+  try {
+    expect((await wrong("192.0.2.1", 12)).filter((status) => status === 429)).toHaveLength(2);
+    expect(await login("192.0.2.1", "right")).toBe(429);
+    expect(await login("192.0.2.2", "right")).toBe(302);
+    await wrong("192.0.2.3", 9);
+    expect(await login("192.0.2.3", "right")).toBe(302);
+    expect(await login("192.0.2.3", "wrong")).toBe(401);
+    // Addresses in one IPv6 /64 share a budget.
+    await wrong("2001:db8:1:1::1", 10);
+    expect(await login("2001:db8:1:1::2", "right")).toBe(429);
+    expect(await login("2001:db8:1:2::1", "right")).toBe(302);
+  } finally {
+    if (previous === undefined) delete process.env.ADMIN_PASSWORD_HASH;
+    else process.env.ADMIN_PASSWORD_HASH = previous;
+  }
+});
+
+test("the inbox limit is shared by all senders", async () => {
+  const send = async (content: string, i: number) => {
+    const form = upload("note.txt", content, "text/plain");
+    const headers = { "X-Forwarded-For": `192.0.2.${i}` };
+    const req = new Request("http://localhost/inbox", { method: "POST", headers, body: form });
+    return (await app.fetch(req)).headers.get("location");
+  };
+  // Rejected uploads don't use up the budget.
+  expect(await send("", 0)).toBe("/inbox?err=empty");
+  const sent = await Promise.all(Array.from({ length: 31 }, (_, i) => send("hi", i)));
+  expect(sent.filter((location) => location === "/inbox?ok=1")).toHaveLength(30);
+  expect(sent.filter((location) => location === "/inbox?err=rate")).toHaveLength(1);
+});
+
+test("a write waits for another process to release the database", async () => {
+  const script = `import { Database } from "bun:sqlite";
+    const db = new Database(process.env.DB_PATH);
+    db.exec("begin immediate");
+    console.log("locked");
+    await Bun.sleep(200);
+    db.exec("commit");`;
+  const other = Bun.spawn(["bun", "-e", script], { env: process.env, stdout: "pipe" });
+  await other.stdout.getReader().read();
+  const res = await call("POST", "/api/links", { json: { target: "https://example.com/lock" } });
+  expect(res.status).toBe(201);
+  expect(await other.exited).toBe(0);
+});
+
 test("album expiry stops public reads at the boundary and limits image caching", async () => {
   const sharp = (await import("sharp")).default;
   const png = await sharp({

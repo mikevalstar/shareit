@@ -90,7 +90,8 @@ src/
     track.ts          inserts a row into `events` for every public hit
     ids.ts            nanoid generators (newId, newSlug)
     config.ts         siteUrl + fullUrl helpers (read PUBLIC_URL)
-    markdown.ts       marked (raw HTML allowed — only the admin authors content)
+    markdown.ts       marked + sanitize-html (agents author polls and albums, so no scripts reach the page)
+    rate-limit.ts     in-memory attempt limits for sign-in and the inbox
     voter.ts          long-lived poll voter cookie
     polls.ts          poll reads/writes shared by the admin form and the API
     photos.ts         photo ingest (sharp resize + exifr EXIF), album/photo reads, storage paths
@@ -138,7 +139,8 @@ Every public-facing handler calls `track(c, kind, resourceId, action)` before re
 
 ### Polls
 
-A poll is `polls` + ordered `poll_options` (Markdown/HTML content). One `closes_at` column covers both
+A poll is `polls` + ordered `poll_options` (Markdown/HTML content, sanitized on render because the share
+key must not be able to run script on the admin's origin). One `closes_at` column covers both
 scheduled and manual close: closing now sets it to the current time, reopening clears it. Voters are
 identified by the `shareit_voter` cookie (400-day max, refreshed on every view) pointing at a `voters`
 row holding their name; a vote replaces that voter's `poll_votes` rows for the poll. Public pages set
@@ -198,7 +200,7 @@ runs the real app against a temp database and upload dir; keep it passing when t
 
 ### Auth
 
-Single-user. Password lives in `ADMIN_PASSWORD_HASH` (argon2id). On login, a session row is inserted into the `sessions` table and an HTTP-only cookie `shareit_sid` is set. `requireAuth` is a Hono middleware applied to every `/admin/*` router via `.use("*", requireAuth)`. There is no user table — there's only one admin.
+Single-user. Password lives in `ADMIN_PASSWORD_HASH` (argon2id). On login, a session row is inserted into the `sessions` table and an HTTP-only cookie `shareit_sid` is set. Sign-in attempts are limited per IP, which behind a proxy depends on `PLAN_TRUSTED_PROXY`. `requireAuth` is a Hono middleware applied to every `/admin/*` router via `.use("*", requireAuth)`. There is no user table — there's only one admin.
 
 ### Styling
 

@@ -2,11 +2,14 @@ import { runTagJob, validateUploadTags } from "./lib/tags";
 import { searchApi } from "./routes/search";
 import { tagsAdmin, tagsApi } from "./routes/tags";
 import { Hono } from "hono";
+import ipaddr from "ipaddr.js";
 import { serveStatic } from "@hono/bun";
 import { createSession, destroySession, isAuthed, verifyPassword } from "./lib/auth";
 import { siteUrl } from "./lib/config";
+import { rateLimit } from "./lib/rate-limit";
 import { requireShareKey } from "./lib/share-key";
 import { cleanExpiredSites } from "./lib/sites";
+import { trustedClient } from "./lib/track";
 import { admin } from "./routes/admin";
 import { albumApi, albumPublic, albumsAdmin } from "./routes/albums";
 import { fileApi, filePublic, filesAdmin } from "./routes/files";
@@ -56,11 +59,20 @@ app.get("/skills/shareit/SKILL.md", (c) => {
   return c.text(skill);
 });
 
+const loginAttempts = rateLimit(10, 15 * 60_000);
+
 app.get("/login", (c) => c.html(<Login />));
 app.post("/login", async (c) => {
+  const ip = trustedClient(c);
+  // One IPv6 visitor controls a whole /64, so count the network rather than the address.
+  const key = ipaddr.IPv6.isValid(ip) ? ipaddr.IPv6.parse(ip).parts.slice(0, 4).join(":") : ip;
+  // Count before verifying so parallel guesses can't slip past while Argon2 runs.
+  if (!loginAttempts.take(key))
+    return c.html(<Login error="Too many attempts. Try again in 15 minutes." />, 429);
   const form = await c.req.parseBody();
   const password = typeof form.password === "string" ? form.password : "";
   if (!(await verifyPassword(password))) return c.html(<Login error="Invalid password" />, 401);
+  loginAttempts.reset(key);
   await createSession(c);
   return c.redirect("/admin");
 });

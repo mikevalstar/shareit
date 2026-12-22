@@ -21,7 +21,7 @@ export function track(c: Context, kind: EventKind, resourceId: string, action: s
 }
 
 // Only trust a configured proxy that overwrites the selected header.
-export function planClient(c: Context) {
+export function trustedClient(c: Context) {
   const peer = c.env?.requestIP?.(c.req.raw)?.address;
   const forwarded = c.req.header(
     process.env.PLAN_PROXY_HEADER === "cf-connecting-ip" ? "cf-connecting-ip" : "x-real-ip",

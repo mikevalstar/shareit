@@ -12,9 +12,10 @@ allow up to 10,000 characters. Changing a slug breaks existing links.
 Fields:
 
 - `title` (string, required) — the question.
-- `options` (array, required, 2–50) — each is Markdown or HTML, e.g. `"[Go-karting](https://…) — $45"`.
+- `options` (array, required, 2–50) — each is Markdown or formatting HTML, e.g. `"[Go-karting](https://…) — $45"`.
   On create, plain strings. On update, see "Changing options" below.
-- `description` (string or null) — Markdown or HTML shown above the options: budget, dates, context.
+- `description` (string or null) — Markdown or formatting HTML shown above the options: budget, dates, context.
+  Scripts, styles, classes, iframes and form controls are removed.
 - `slug` (string) — custom URL part, letters/numbers/`-`/`_`, max 40. Random if omitted.
 - `multi` (boolean, default `false`) — `true` lets voters pick any number of options.
 - `closesAt` (ISO 8601 with offset, or null) — when voting stops. `null` means open until closed.

@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { db, schema } from "@/db";
 import { requireAuth } from "@/lib/auth";
 import { newId } from "@/lib/ids";
+import { rateLimit } from "@/lib/rate-limit";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
 import { Inbox, type InboxRow, InboxSend } from "@/views/pages";
 
@@ -12,23 +13,8 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
 const INBOX_DIR = process.env.INBOX_DIR ?? join(UPLOAD_DIR, "inbox");
 const MAX_BYTES = Number.parseInt(process.env.INBOX_MAX_BYTES ?? "", 10) || 50 * 1024 * 1024;
 
-// Per-IP sliding-window rate limiter for inbox POSTs.
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 5;
-const hits = new Map<string, number[]>();
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const since = now - RATE_WINDOW_MS;
-  const arr = (hits.get(ip) ?? []).filter((t) => t > since);
-  if (arr.length >= RATE_MAX) {
-    hits.set(ip, arr);
-    return true;
-  }
-  arr.push(now);
-  hits.set(ip, arr);
-  return false;
-}
+// Shared by every sender: addresses are cheap to change, and disk is what needs protecting.
+const uploads = rateLimit(30, 60 * 60_000);
 
 function clientIp(c: { req: { header: (k: string) => string | undefined } }): string {
   return (
@@ -45,7 +31,7 @@ inboxPublic.get("/inbox", (c) => {
     err === "too-large"
       ? `That file is larger than ${Math.round(MAX_BYTES / 1024 / 1024)} MB.`
       : err === "rate"
-        ? "Too many uploads from this address. Please wait a minute."
+        ? "The inbox is taking a break after a lot of uploads. Please try again in an hour."
         : err === "empty"
           ? "Please choose a file before sending."
           : null;
@@ -53,9 +39,6 @@ inboxPublic.get("/inbox", (c) => {
 });
 
 inboxPublic.post("/inbox", async (c) => {
-  const ip = clientIp(c);
-  if (rateLimited(ip)) return c.redirect("/inbox?err=rate");
-
   const len = Number.parseInt(c.req.header("content-length") ?? "0", 10);
   if (len && len > MAX_BYTES + 64 * 1024) return c.redirect("/inbox?err=too-large");
 
@@ -69,6 +52,7 @@ inboxPublic.post("/inbox", async (c) => {
   const file = form.file;
   if (!(file instanceof File) || file.size === 0) return c.redirect("/inbox?err=empty");
   if (file.size > MAX_BYTES) return c.redirect("/inbox?err=too-large");
+  if (!uploads.take("inbox")) return c.redirect("/inbox?err=rate");
 
   const noteRaw = typeof form.note === "string" ? form.note.trim() : "";
   const note = noteRaw ? noteRaw.slice(0, 500) : null;
@@ -87,7 +71,7 @@ inboxPublic.post("/inbox", async (c) => {
       size: file.size,
       storagePath,
       note,
-      ip,
+      ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
     })
     .run();
