@@ -21,6 +21,10 @@ export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
 }
 
+export function count(n: number, noun: string): string {
+  return `${formatNumber(n)} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 export function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }

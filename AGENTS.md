@@ -153,7 +153,13 @@ Nothing looks up an IP while serving, and no visitor IP goes to a third party. E
 headers were filled once from DB-IP by [`backfill-locations.ts`](src/scripts/backfill-locations.ts);
 its license requires the credit link on the page. Bots are recognised from the stored user agent on
 read, so a better list also improves old data. "Your visits" means the network the admin is viewing
-from now, not a stored identity. The map is server-rendered over [`public/world.svg`](public/world.svg), with no map library or tiles.
+from now, not a stored identity.
+
+Views often cluster around one metro area, so the map has to zoom far enough to separate neighbouring
+cities, and it keeps its position while filters change. Cities and regions are circles because a
+location is a point and only a guess. Countries light up as whole shapes. The page works without
+JavaScript apart from zoom and hover details, which the lists repeat. Shapes come from
+[`public/world.svg`](public/world.svg), with no map library, tiles or outside requests.
 
 ### Polls
 

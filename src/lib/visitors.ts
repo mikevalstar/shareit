@@ -46,22 +46,23 @@ export type Place = {
   /* Distinct networks, the closest thing to people without identifying anyone. */
   visitors: number;
   lastAt: number;
-  /* Percent across and down world.svg. Null when no view here had coordinates. */
+  country: string;
+  /* In world.svg units. Null when no view here had coordinates. */
   position: { x: number; y: number } | null;
 };
 
 const countries = new Intl.DisplayNames("en", { type: "region" });
 export const countryName = (code: string) => countries.of(code) ?? code;
 
-/* Miller projection, matching the crop of public/world.svg. */
-const WORLD = { width: 1000, height: 454, top: 78 };
+/* Miller projection in the units and crop of public/world.svg. */
+export const WORLD = { width: 100_000, height: 45_400, top: 78 };
 const miller = (lat: number) =>
   1.25 * Math.log(Math.tan(Math.PI / 4 + (0.4 * lat * Math.PI) / 180));
 export function project(lat: number, lon: number) {
   const y = ((miller(WORLD.top) - miller(lat)) * WORLD.width) / (2 * Math.PI);
   return {
-    x: ((lon + 180) / 360) * 100,
-    y: Math.min(100, Math.max(0, (y / WORLD.height) * 100)),
+    x: Math.round(((lon + 180) / 360) * WORLD.width),
+    y: Math.round(Math.min(WORLD.height, Math.max(0, y))),
   };
 }
 
@@ -94,6 +95,7 @@ function groupPlaces(visits: Visit[], level: VisitorFilters["level"]): Place[] {
         views: group.length,
         visitors: new Set(group.flatMap((v) => v.network || [])).size,
         lastAt: at,
+        country: country!,
         position: located.length ? project(mean("lat"), mean("lon")) : null,
       };
     })

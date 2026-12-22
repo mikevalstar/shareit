@@ -5,9 +5,9 @@ import { KindBadge } from "@/components/kind-badge";
 import { PageHero } from "@/components/page-hero";
 import { Pill } from "@/components/pill";
 import { EmptyState, RowTime } from "@/components/share-list";
-import { formatNumber, publicUrl, timeAgo } from "@/lib/format";
+import { VisitorMap } from "@/components/visitor-map";
+import { count, formatNumber, publicUrl } from "@/lib/format";
 import { shareKinds } from "@/lib/search";
-import { staticUrl } from "@/lib/static-url";
 import {
   countryName,
   levels,
@@ -19,8 +19,6 @@ import {
 } from "@/lib/visitors";
 import { Layout } from "@/views/layout";
 
-const WORLD = await staticUrl("world.svg");
-const DAY = 86400;
 const levelNames = { city: "City", region: "Region", country: "Country" };
 const rangeNames = { "7": "7 days", "30": "30 days", "90": "90 days", all: "All time" };
 const kindNames = {
@@ -32,8 +30,6 @@ const kindNames = {
   sites: "Sites",
   snippets: "Snippets",
 };
-
-const count = (n: number, noun: string) => `${formatNumber(n)} ${noun}${n === 1 ? "" : "s"}`;
 
 function filterHref(filters: VisitorFilters) {
   const params = new URLSearchParams({ level: filters.level, days: filters.days });
@@ -114,16 +110,22 @@ export const Visitors: FC<
       aria-label="Map"
       class="mb-6 rounded-2xl border border-border bg-white p-3 shadow-paper sm:p-6"
     >
-      <VisitorMap places={places} now={now} />
+      <VisitorMap places={places} level={filters.level} now={now} />
       <div class="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs text-text-soft">
         <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span class="inline-flex items-center gap-1.5">
-            <span class="size-2.5 rounded-full bg-accent-amber" /> Active in the last 24 hours
-          </span>
-          <span class="inline-flex items-center gap-1.5">
-            <span class="size-2.5 rounded-full bg-primary" /> Earlier
-          </span>
-          <span>Bigger circles have more views</span>
+          {filters.level === "country" ? (
+            <span>Darker countries have more views</span>
+          ) : (
+            <>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="size-2.5 rounded-full bg-accent-amber" /> Active in the last 24 hours
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="size-2.5 rounded-full bg-primary" /> Earlier
+              </span>
+              <span>Bigger circles have more views</span>
+            </>
+          )}
         </span>
         <span>
           Locations are approximate. Older ones by{" "}
@@ -183,46 +185,6 @@ const Toggle: FC<{ name: string; label: string; checked: boolean; total: number 
     </span>
   </label>
 );
-
-/* The list beside the map carries the same numbers, so the markers stay out of the tab order. */
-const VisitorMap: FC<{ places: Place[]; now: Date }> = ({ places, now }) => {
-  const max = places[0]?.views ?? 1;
-  return (
-    <div
-      class="relative"
-      role="img"
-      aria-label="Map of views by place. The same figures are listed below."
-    >
-      <img src={WORLD} alt="" width="1000" height="454" class="block h-auto w-full" />
-      {places.map(({ position, ...place }) => {
-        if (!position) return null;
-        const size = 9 + 35 * Math.sqrt(place.views / max);
-        const recent = now.getTime() / 1000 - place.lastAt < DAY;
-        const tooltip =
-          position.x < 20 ? "left-0" : position.x > 80 ? "right-0" : "left-1/2 -translate-x-1/2";
-        return (
-          <span
-            class="group absolute -translate-1/2 before:absolute before:-inset-2 before:rounded-full hover:z-10"
-            style={`left:${position.x.toFixed(2)}%;top:${position.y.toFixed(2)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px`}
-          >
-            <span
-              class={`block size-full rounded-full border border-white opacity-75 max-sm:scale-60 group-hover:opacity-100 ${recent ? "bg-accent-amber" : "bg-primary"}`}
-            />
-            <span
-              class={`pointer-events-none absolute bottom-[calc(100%+.4rem)] hidden w-max max-w-56 rounded-xl bg-text px-3 py-2 text-xs text-white shadow-lg group-hover:block ${tooltip}`}
-            >
-              <strong class="block text-sm">{count(place.views, "view")}</strong>
-              {[place.label, place.detail].filter(Boolean).join(", ")}
-              <span class="block text-white/75">
-                {count(place.visitors, "visitor")} · {timeAgo(new Date(place.lastAt * 1000), now)}
-              </span>
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-};
 
 const PlaceList: FC<{ places: Place[]; level: VisitorFilters["level"]; now: Date }> = ({
   places,

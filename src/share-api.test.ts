@@ -2152,13 +2152,17 @@ describe("visitor map", () => {
     expect(cities).toContain("Gatineau");
     expect(cities).not.toContain("Nowhere");
     // Accented and plain spellings are one place.
-    expect(cities.match(/<strong[^>]*>2 views<\/strong>Montreal, Quebec, Canada/g)).toHaveLength(1);
+    expect(
+      cities.match(/data-views="2 views" data-place="Montreal, Quebec, Canada"/g),
+    ).toHaveLength(1);
 
     expect(await page(`${share}&bots=1`)).toContain("Laval");
     // Another address in the viewer's /64 is still the viewer.
     expect(await page(share, "2001:db8:1:2::b")).not.toContain("Gatineau");
     expect(await page(`${share}&mine=1`, "2001:db8:1:2::b")).toContain("Gatineau");
-    expect(await page(`${share}&level=country`)).toContain('<strong class="block text-sm">3 views');
+    const countries = await page(`${share}&level=country`);
+    expect(countries).toContain('data-views="3 views" data-place="Canada"');
+    expect(countries).toMatch(/world\.svg\?v=\w+#CA"/);
     await page("level=nope&days=-1&share=x");
   });
 

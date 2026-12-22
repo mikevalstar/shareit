@@ -24,7 +24,7 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
   Photos start in capture order and the owner can drag to reorder them. Visitors can download one original
   or the whole album as a streamed zip.
 - **Visitors** at `/admin/visitors` — a private map of where views came from, by city, region or
-  country, with the latest visits listed below. Bots and your own network are left out until you include them.
+  country, with the latest visits listed below. Zoom in to separate nearby cities. Bots and your own network are left out until you include them.
 - Single-user admin (argon2 password from env, cookie sessions, 10 sign-in attempts per IP every 15 minutes).
 - Responsive Tailwind v4 interface with locally hosted DM Sans and Fraunces fonts.
 
