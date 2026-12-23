@@ -6,7 +6,7 @@ import type { shareKinds } from "./search";
 import { networkKey } from "./track";
 
 export const levels = ["city", "region", "country"] as const;
-export const ranges = ["7", "30", "90", "all"] as const;
+export const ranges = ["1", "7", "30", "90", "all"] as const;
 
 /* Query string of /admin/visitors. Anything unrecognised falls back to the default view. */
 export const visitorFilters = z.object({

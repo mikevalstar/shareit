@@ -20,7 +20,7 @@ import {
 import { Layout } from "@/views/layout";
 
 const levelNames = { city: "City", region: "Region", country: "Country" };
-const rangeNames = { "7": "7 days", "30": "30 days", "90": "90 days", all: "All time" };
+const rangeNames = { "1": "24h", "7": "7 days", "30": "30 days", "90": "90 days", all: "All time" };
 const kindNames = {
   albums: "Albums",
   files: "Files",

@@ -2177,6 +2177,15 @@ describe("visitor map", () => {
     expect(countries).toContain('data-views="3 views" data-place="Canada"');
     expect(countries).toMatch(/world\.svg\?v=\w+#CA"/);
     await page("level=nope&days=-1&share=x");
+
+    expect(await page(`${share}&days=1`)).toContain("Gatineau");
+    try {
+      setSystemTime(new Date(Date.now() + 25 * 60 * 60 * 1000));
+      expect(await page(`${share}&days=1`)).not.toContain("Gatineau");
+      expect(await page(`${share}&days=7`)).toContain("Gatineau");
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("needs an admin", async () => {
