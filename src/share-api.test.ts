@@ -146,6 +146,7 @@ test("Safari can load the paper plane from public pages and the default touch ic
   const png = await fallback.bytes();
   for (const page of ["/", "/login"]) {
     const html = await (await request(page)).text();
+    expect(html).toContain('rel="manifest" href="/static/shareit.webmanifest"');
     const href = html.match(/rel="apple-touch-icon" href="([^"]+)"/)?.[1];
     expect(href).toBeDefined();
     if (href) expect(await (await request(href)).bytes()).toEqual(png);

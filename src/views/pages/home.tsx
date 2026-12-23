@@ -5,9 +5,9 @@ import { ArrowUpRightIcon, Icon } from "@/components/icons";
 import { Layout } from "@/views/layout";
 
 export const Home: FC<{ authed: boolean }> = ({ authed }) => (
-  <Layout title="Home" scenic authed={authed} active="home">
+  <Layout title="Home" scenic installable authed={authed} active="home">
     {!authed && (
-      <header class="flex items-center justify-between py-6 sm:py-8 short:py-3">
+      <header class="mt-[env(safe-area-inset-top)] flex items-center justify-between py-6 sm:py-8 short:py-3">
         <Brand />
         <a
           href="/login"
