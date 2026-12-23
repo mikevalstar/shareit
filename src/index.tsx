@@ -81,6 +81,7 @@ app.post("/logout", (c) => {
   return c.redirect("/");
 });
 
+app.get("/admin/inbox-worker.js", serveStatic({ path: "./public/inbox-worker.js" }));
 app.route("/admin", admin);
 app.route("/admin", tagsAdmin);
 app.route("/admin", shortlinksAdmin);

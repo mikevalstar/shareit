@@ -8,6 +8,8 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
 
 Open the dashboard in Safari over HTTPS, tap Share, choose **Add to Home Screen**, enable **Open as Web App**, and tap **Add**. The paper-plane icon opens the dashboard in its own window. Sign in again if prompted. ShareIt needs a network connection.
 
+To get an alert when someone sends a file, open Settings in the installed app and enable Inbox notifications on that device. Tap an alert to open the private inbox. Alerts contain no filenames or notes. They stay enabled across sign-outs until you disable them on that device. ShareIt stores the Web Push keys and subscriptions in SQLite and sends alerts on a best-effort basis.
+
 ## Features
 
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).
@@ -181,7 +183,7 @@ Without these tools, PDFs get a file type and size card like other unsupported f
 | `/admin/files`           | Manage files + drag-drop upload  |
 | `/admin/inbox`           | Review, download, and delete inbox files |
 | `/admin/plans`           | Manage HTML plans and plan passwords |
-| `/admin/settings`        | Manage the share key and check Ollama status |
+| `/admin/settings`        | Manage inbox notifications, the share key and Ollama |
 | `/admin/new/snippet`     | Create snippet (multi-file)      |
 | `/admin/polls`           | Manage polls, open/close voting  |
 | `/admin/polls/:id/results` | Per-voter results + CSV export |

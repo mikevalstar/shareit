@@ -6,6 +6,7 @@ import { CopyIcon, EyeIcon, EyeOffIcon, RotateIcon } from "@/components/icons";
 import { Input } from "@/components/input";
 import { PageHero } from "@/components/page-hero";
 import { CreateBar } from "@/components/share-list";
+import { pushKeys } from "@/lib/inbox-push";
 import { siteUrl } from "@/lib/config";
 import type { ollamaStatus } from "@/lib/ollama";
 import { staticUrl } from "@/lib/static-url";
@@ -19,6 +20,7 @@ const skillTools = [
   ["Antigravity", ".gemini/config"],
   ["GitHub Copilot", ".copilot"],
 ] as const;
+const PUSH_SCRIPT = await staticUrl("inbox-push.js");
 const STATUS_SCRIPT = await staticUrl("ollama-status.js");
 
 export const Settings: FC<{ shareKey: string; queue: { pending: number; failed: number } }> = ({
@@ -27,6 +29,20 @@ export const Settings: FC<{ shareKey: string; queue: { pending: number; failed: 
 }) => (
   <Layout title="Settings" authed active="settings">
     <PageHero title="Settings" />
+    <CreateBar>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold">Inbox notifications</h2>
+          <p class="mt-1 text-sm text-text-muted" id="push-status" role="status">
+            Get an alert on this device when someone sends you a file.
+          </p>
+        </div>
+        <Button id="push-toggle" size="sm" disabled data-key={pushKeys().publicKey}>
+          Enable notifications
+        </Button>
+      </div>
+      <script src={PUSH_SCRIPT} defer />
+    </CreateBar>
     <CreateBar>
       <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div class="min-w-0">

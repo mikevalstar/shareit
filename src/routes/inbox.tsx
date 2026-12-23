@@ -1,9 +1,11 @@
 import { mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { desc, eq, isNull, like, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import { Hono } from "hono";
 import { db, schema } from "@/db";
 import { requireAuth } from "@/lib/auth";
+import { notifyInbox, setInboxPush } from "@/lib/inbox-push";
 import { newId } from "@/lib/ids";
 import { rateLimit } from "@/lib/rate-limit";
 import { buildPageMeta, likePattern, readPageQuery } from "@/lib/pagination";
@@ -76,11 +78,38 @@ inboxPublic.post("/inbox", async (c) => {
     })
     .run();
 
+  void notifyInbox().catch(() => console.warn("Unable to send inbox notifications"));
   return c.redirect("/inbox?ok=1");
 });
 
 export const inboxAdmin = new Hono();
 inboxAdmin.use("*", requireAuth);
+
+inboxAdmin.post("/inbox/push", async (c) => {
+  if (c.req.header("content-type") !== "application/json") return c.body(null, 415);
+  const result = z
+    .object({ endpoint: z.string().max(4096), enabled: z.boolean() })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!result.success) return c.body(null, 400);
+  const { endpoint, enabled } = result.data;
+  const url = URL.parse(endpoint);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !(
+      url.hostname.endsWith(".push.apple.com") ||
+      url.hostname === "fcm.googleapis.com" ||
+      url.hostname === "updates.push.services.mozilla.com" ||
+      url.hostname.endsWith(".notify.windows.com")
+    )
+  )
+    return c.body(null, 400);
+  setInboxPush(endpoint, enabled);
+  return c.body(null, 204);
+});
 
 inboxAdmin.get("/inbox", (c) => {
   const pq = readPageQuery(c);

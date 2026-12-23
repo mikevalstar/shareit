@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -820,18 +820,52 @@ test("sign-in attempts are limited per IP and reset after success", async () => 
   }
 });
 
-test("the inbox limit is shared by all senders", async () => {
+test("the shared inbox limit and notifications count only accepted files", async () => {
   const send = async (content: string, i: number) => {
     const form = upload("note.txt", content, "text/plain");
     const headers = { "X-Forwarded-For": `192.0.2.${i}` };
     const req = new Request("http://localhost/inbox", { method: "POST", headers, body: form });
     return (await app.fetch(req)).headers.get("location");
   };
-  // Rejected uploads don't use up the budget.
-  expect(await send("", 0)).toBe("/inbox?err=empty");
-  const sent = await Promise.all(Array.from({ length: 31 }, (_, i) => send("hi", i)));
-  expect(sent.filter((location) => location === "/inbox?ok=1")).toHaveLength(30);
-  expect(sent.filter((location) => location === "/inbox?err=rate")).toHaveLength(1);
+  const endpoint = "https://web.push.apple.com/test-device";
+  const path = "/admin/inbox/push";
+  const subscribe = (endpoint: string, enabled = true) =>
+    request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Api-Key": process.env.ADMIN_API_KEY! },
+      body: JSON.stringify({ endpoint, enabled }),
+    });
+  expect((await request(path, { method: "POST" })).status).toBe(302);
+  expect((await subscribe("https://example.org/")).status).toBe(400);
+  const push = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 410 }));
+  try {
+    expect((await subscribe(endpoint)).status).toBe(204);
+    expect((await subscribe(endpoint)).status).toBe(204);
+    expect(await send("", 0)).toBe("/inbox?err=empty");
+    expect(push).not.toHaveBeenCalled();
+    expect(await send("private", 1)).toBe("/inbox?ok=1");
+    expect(push).toHaveBeenCalledTimes(1);
+    const [target, init] = push.mock.calls[0]!;
+    expect(target).toBe(endpoint);
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).get("Authorization")).toStartWith("vapid t=");
+    // A gone endpoint is removed. Explicitly disabled devices stay silent too.
+    expect(await send("next", 2)).toBe("/inbox?ok=1");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect((await subscribe(endpoint)).status).toBe(204);
+    expect((await subscribe(endpoint, false)).status).toBe(204);
+    expect(await send("next", 3)).toBe("/inbox?ok=1");
+    expect(push).toHaveBeenCalledTimes(1);
+    push.mockResolvedValue(new Response(null, { status: 201 }));
+    await subscribe(endpoint);
+    const sent = await Promise.all(Array.from({ length: 28 }, (_, i) => send("hi", i + 4)));
+    expect(sent.filter((location) => location === "/inbox?ok=1")).toHaveLength(27);
+    expect(sent.filter((location) => location === "/inbox?err=rate")).toHaveLength(1);
+    expect(push).toHaveBeenCalledTimes(28);
+  } finally {
+    await subscribe(endpoint, false);
+    push.mockRestore();
+  }
 });
 
 test("a write waits for another process to release the database", async () => {
