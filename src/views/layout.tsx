@@ -240,6 +240,9 @@ export const Layout: FC<
         <script
           dangerouslySetInnerHTML={{
             __html: `
+            navigator.serviceWorker?.addEventListener('message', (event) => {
+              if (event.data === 'open-inbox') location.assign('/admin/inbox');
+            });
             const m = document.getElementById('mobile-nav');
             if (m) {
               document.addEventListener('click', (e) => {
