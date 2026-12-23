@@ -122,6 +122,7 @@ const NavLinks: FC<{ active?: NavKey; mobile?: boolean }> = ({ active, mobile })
   </>
 );
 
+const TOUCH_ICON = await staticUrl("icon-180.png");
 const LAKE = await staticUrl("lake.webp");
 const CSS_HREF = await staticUrl("app.css");
 
@@ -165,10 +166,11 @@ export const Layout: FC<
         name="viewport"
         content={`width=device-width, initial-scale=1${installable ? ", viewport-fit=cover" : ""}`}
       />
+      <link rel="apple-touch-icon" href={TOUCH_ICON} />
+      <link rel="icon" type="image/png" sizes="180x180" href={TOUCH_ICON} />
       {installable && (
         <>
           <link rel="manifest" href="/static/shareit.webmanifest" />
-          <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png" />
           <meta name="apple-mobile-web-app-title" content="ShareIt" />
           <meta name="apple-mobile-web-app-capable" content="yes" />
           <meta name="mobile-web-app-capable" content="yes" />

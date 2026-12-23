@@ -28,6 +28,8 @@ app.use(
   serveStatic({ root: "./public", rewriteRequestPath: (p) => p.replace(/^\/static/, "") }),
 );
 
+app.get("/apple-touch-icon.png", serveStatic({ path: "./public/icon-180.png" }));
+
 app.get("/", async (c) => c.html(<Home authed={await isAuthed(c)} />));
 
 // Register only the published guides. No request path is used to read from disk.

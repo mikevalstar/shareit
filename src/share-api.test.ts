@@ -140,6 +140,18 @@ test("admin Ollama status reports configured models and tolerates outages", asyn
   }
 });
 
+test("Safari can load the paper plane from public pages and the default touch icon URL", async () => {
+  const fallback = await request("/apple-touch-icon.png");
+  expect(fallback.headers.get("content-type")).toBe("image/png");
+  const png = await fallback.bytes();
+  for (const page of ["/", "/login"]) {
+    const html = await (await request(page)).text();
+    const href = html.match(/rel="apple-touch-icon" href="([^"]+)"/)?.[1];
+    expect(href).toBeDefined();
+    if (href) expect(await (await request(href)).bytes()).toEqual(png);
+  }
+});
+
 describe("share key", () => {
   test("Settings requires authentication and keeps the key off Plans", async () => {
     const headers = { "X-Api-Key": "temporary-admin-test-key" };
