@@ -19,7 +19,7 @@
   }
 
   try {
-    await navigator.serviceWorker.register("/admin/inbox-worker.js");
+    await navigator.serviceWorker.register(button.dataset.worker);
     const { pushManager } = await navigator.serviceWorker.ready;
     let subscription = await pushManager.getSubscription();
     function render() {

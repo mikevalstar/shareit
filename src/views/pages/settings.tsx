@@ -20,6 +20,7 @@ const skillTools = [
   ["Antigravity", ".gemini/config"],
   ["GitHub Copilot", ".copilot"],
 ] as const;
+const PUSH_WORKER = await staticUrl("inbox-worker.js", "/admin");
 const PUSH_SCRIPT = await staticUrl("inbox-push.js");
 const STATUS_SCRIPT = await staticUrl("ollama-status.js");
 
@@ -37,7 +38,13 @@ export const Settings: FC<{ shareKey: string; queue: { pending: number; failed: 
             Get an alert on this device when someone sends you a file.
           </p>
         </div>
-        <Button id="push-toggle" size="sm" disabled data-key={pushKeys().publicKey}>
+        <Button
+          id="push-toggle"
+          size="sm"
+          disabled
+          data-worker={PUSH_WORKER}
+          data-key={pushKeys().publicKey}
+        >
           Enable notifications
         </Button>
       </div>
