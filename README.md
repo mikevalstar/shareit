@@ -4,6 +4,10 @@ Personal sharing system: short URLs, static sites, files, code snippets, publish
 
 Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://orm.drizzle.team), and [Bun](https://bun.sh).
 
+## iPhone Home Screen
+
+Open the dashboard in Safari over HTTPS, tap Share, choose **Add to Home Screen**, enable **Open as Web App**, and tap **Add**. The paper-plane icon opens the dashboard in its own window. Sign in again if prompted. ShareIt needs a network connection.
+
 ## Features
 
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).

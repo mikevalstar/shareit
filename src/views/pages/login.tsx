@@ -9,8 +9,8 @@ import { Label } from "@/components/label";
 import { Layout } from "@/views/layout";
 
 export const Login: FC<PropsWithChildren<{ error?: string }>> = ({ error, children }) => (
-  <Layout title="Sign in" scenic>
-    <div class="mx-auto my-auto w-full max-w-[26rem] pt-8 pb-[16svh]">
+  <Layout title="Sign in" scenic installable>
+    <div class="mx-auto my-auto w-full max-w-[26rem] pt-[max(2rem,env(safe-area-inset-top))] pb-[16svh]">
       <div class="mb-7 flex justify-center">
         <Brand />
       </div>

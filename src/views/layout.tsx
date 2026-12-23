@@ -62,7 +62,7 @@ const SettingsLink: FC<{ active?: NavKey; mobile?: boolean }> = ({ active, mobil
 );
 
 const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
-  <header class="sticky top-0 z-50 border-b border-border bg-bg/95 backdrop-blur-md">
+  <header class="sticky top-0 z-50 border-b border-border bg-bg/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
     <div class="mx-auto flex h-16 max-w-[1248px] items-center justify-between gap-4 px-4 sm:h-[76px] sm:px-8">
       <Brand href="/admin" />
       <details id="mobile-nav" class="group relative xl:hidden">
@@ -77,7 +77,7 @@ const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
         </summary>
         <nav
           aria-label="Mobile"
-          class="absolute right-0 top-[calc(100%+.5rem)] max-h-[calc(100dvh-5rem)] w-[min(18rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border bg-white p-2 shadow-xl"
+          class="absolute right-0 top-[calc(100%+.5rem)] max-h-[calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[min(18rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border bg-white p-2 shadow-xl"
         >
           <NavLinks active={active} mobile />
           <form method="post" action="/logout" class="mt-2 border-t border-border pt-2">
@@ -143,14 +143,38 @@ export const Layout: FC<
     active?: NavKey;
     og?: OgMeta;
     scenic?: boolean;
+    installable?: boolean;
     viewer?: boolean;
     fullBleed?: boolean;
   }>
-> = ({ title, authed, active, og, scenic, viewer, fullBleed, children }) => (
+> = ({
+  title,
+  authed,
+  active,
+  og,
+  scenic,
+  viewer,
+  fullBleed,
+  installable = authed && !og && !viewer,
+  children,
+}) => (
   <html lang="en">
     <head>
       <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <meta
+        name="viewport"
+        content={`width=device-width, initial-scale=1${installable ? ", viewport-fit=cover" : ""}`}
+      />
+      {installable && (
+        <>
+          <link rel="manifest" href="/static/shareit.webmanifest" />
+          <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png" />
+          <meta name="apple-mobile-web-app-title" content="ShareIt" />
+          <meta name="apple-mobile-web-app-capable" content="yes" />
+          <meta name="mobile-web-app-capable" content="yes" />
+          <meta name="theme-color" content="#f8f8f5" />
+        </>
+      )}
       <title>{title ? `${title} · shareit` : "shareit"}</title>
       {og && (
         <>
@@ -180,7 +204,7 @@ export const Layout: FC<
       <link rel="stylesheet" href={CSS_HREF} />
     </head>
     <body
-      class={`relative font-sans text-text antialiased selection:bg-primary-light selection:text-text ${scenic ? "bg-[#fff7ea]" : "bg-bg"}`}
+      class={`${installable ? "pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]" : ""} relative font-sans text-text antialiased selection:bg-primary-light selection:text-text ${scenic ? "bg-[#fff7ea]" : "bg-bg"}`}
     >
       {authed && !viewer && <Navigation active={active} />}
       {scenic && (
