@@ -1,3 +1,4 @@
+import { InboxFileDialog } from "@/components/inbox-file-dialog";
 import { ItemTagsDialog } from "@/components/item-tags";
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { LogOut, Settings, Tags } from "lucide-static";
@@ -235,6 +236,7 @@ export const Layout: FC<
         )}
         {children}
       </main>
+      {authed && (active === "inbox" || active === "tags") && <InboxFileDialog />}
       {authed && !viewer && active !== "tags" && active !== "settings" && <ItemTagsDialog />}
       {authed && !viewer && (
         <script

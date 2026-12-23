@@ -8,7 +8,7 @@ Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://
 
 Open the dashboard in Safari over HTTPS, tap Share, choose **Add to Home Screen**, enable **Open as Web App**, and tap **Add**. The paper-plane icon opens the dashboard in its own window. Sign in again if prompted. ShareIt needs a network connection.
 
-To get an alert when someone sends a file, open Settings in the installed app and enable Inbox notifications on that device. Tap an alert to go straight to the private inbox, even when ShareIt is already open on another page. Alerts contain no filenames or notes. They stay enabled across sign-outs until you disable them on that device. ShareIt stores the Web Push keys and subscriptions in SQLite and sends alerts on a best-effort basis.
+To get an alert when someone sends a file, open Settings in the installed app and enable Inbox notifications on that device. Tap an alert to go straight to the private inbox, even when ShareIt is already open on another page. In the installed app, open or save supported inbox files through the device share sheet without leaving the inbox. Alerts contain no filenames or notes. They stay enabled across sign-outs until you disable them on that device. ShareIt stores the Web Push keys and subscriptions in SQLite and sends alerts on a best-effort basis.
 
 ## Features
 
