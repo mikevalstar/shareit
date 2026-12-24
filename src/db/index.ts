@@ -12,13 +12,11 @@ if (!!url !== !!authToken) throw new Error("Set TURSO_DB_URL and TURSO_DB_TOKEN 
 export const isTurso = !!url;
 if (url && !/^(libsql|https):\/\//.test(url)) throw new Error("Invalid Turso URL");
 if (url && process.env.SHAREIT_WORKTREE === "1") {
-  const preview = process.env.SHAREIT_TURSO_PREVIEW;
   if (
-    preview !== "shareit-test" ||
     !/^https:\/\/shareit-test-[a-z0-9-]+\.[a-z0-9-]+\.turso\.io\/?$/.test(url) ||
     !worktreeAccess()
   ) {
-    throw new Error("Remote worktree access is limited to an explicit shareit-test preview");
+    throw new Error("Worktrees can only use the shareit-test remote database");
   }
 }
 

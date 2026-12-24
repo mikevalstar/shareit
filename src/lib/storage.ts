@@ -47,7 +47,7 @@ export function storedFile(path: string) {
 export function storedBody(path: string) {
   return r2 ? r2.file(objectKey(path)).stream() : Bun.file(path);
 }
-export async function putFile(path: string, data: Blob | Uint8Array | ArrayBuffer) {
+export async function putFile(path: string, data: Blob | Uint8Array | ArrayBuffer | string) {
   if (r2) await r2.write(objectKey(path), data);
   else await Bun.write(path, data);
 }

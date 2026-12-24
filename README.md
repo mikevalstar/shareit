@@ -79,8 +79,17 @@ Choose **New worktree** from a branch containing [t3.json](t3.json). T3 runs
 worktree, run the same command from its root. Use **Dev** or `bun dev` to start
 the app and **Test** or `bun test` to run the suite.
 
-Setup installs locked dependencies, creates a private ignored `.env`, migrates
-`data/worktree.db`, seeds sample shares and builds CSS. The generated `PUBLIC_URL`
+Setup installs locked dependencies, creates a private ignored `.env`, applies
+migrations, seeds sample shares and builds CSS. If the main checkout's `.env` has
+credentials for the `shareit-test` Turso database and R2 bucket, all worktrees share
+them, so test data builds up in one place. Otherwise each worktree gets its own
+`data/worktree.db` and `uploads`. Worktrees refuse any other remote database or bucket.
+
+Use local storage for schema changes, because a migration on the shared database affects
+every worktree. Delete the shared block at the end of the worktree's `.env` and rerun
+setup. To move an older worktree to shared data, delete its `.env` and rerun setup.
+
+The generated `PUBLIC_URL`
 uses a free loopback port. In T3, open the running server from thread details, go to
 Sign in and choose **Sign in to development environment**. For password testing,
 use `WORKTREE_PASSWORD` from that worktree’s private `.env`.
@@ -97,7 +106,7 @@ If the port is taken later, update both `PORT` and `PUBLIC_URL` before restartin
 Background tagging and link screenshots start disabled.
 
 `bun run db:seed` applies pending migrations and inserts the samples once. Repeating
-setup preserves edits and deletions. For a fresh dataset, start a new worktree.
+setup preserves edits and deletions. For a fresh dataset, switch the worktree to local storage.
 The samples include linked pages, downloads, inbox messages, a multi-file snippet,
 polls with votes, a photo album, tags and dashboard history. See [AGENTS.md](AGENTS.md)
 for the Agent Browser login and verification workflow.
@@ -485,8 +494,7 @@ downloads, plans and sites still stream through Shareit. Uploads are unchanged.
 Keep `STORAGE_BACKEND=disk` during setup. Configure `R2_BUCKET`, `R2_ENDPOINT`,
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with a separate object read/write key
 for each bucket. The app still checks permissions and expiry and tracks downloads.
-Ordinary worktrees and automated tests use disk. Only the explicit test preview
-should use `shareit-test`.
+Worktrees use `shareit-test` when it is configured. Automated tests use disk.
 
 1. Back up uploads and the inbox. Pause writes and run the following from the app
    directory with the same upload and inbox paths as the server. Save the manifest
@@ -506,7 +514,8 @@ should use `shareit-test`.
 
 ### Switch to Turso Database (Rust)
 
-Keep development and tests on local SQLite. The [database connection](src/db/index.ts)
+Worktrees share a `shareit-test` database when it is configured. Automated tests use
+local SQLite. The [database connection](src/db/index.ts)
 uses the libSQL client protocol to talk to the Rust engine when both
 `TURSO_DB_URL` and `TURSO_DB_TOKEN` are configured. Keep these in the deployment
 environment. Uploads and their paths stay on the same host.

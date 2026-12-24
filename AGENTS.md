@@ -4,9 +4,13 @@
 
 T3 runs `bun run worktree:setup` before the first turn in a new linked worktree.
 Run it manually if setup was skipped. Reruns preserve credentials and existing seed edits.
-Keep the database, uploads, and credentials local. Never copy the main checkout’s
-`.env` or point browser tests at real data. Run `bun test`, `bun run typecheck` and
-`bun run check` before handing off code changes.
+Worktrees share one test dataset, the `shareit-test` Turso database and R2 bucket. Setup
+takes only those credentials from the main checkout. Never copy its `.env` or use real data.
+Leave the test data you create when you finish, so it builds up over time, and don't edit
+or delete records you didn't create.
+**Before changing the schema**, delete the shared block at the end of the worktree's `.env` and rerun
+setup. This switches to local SQLite and disk, so an unmerged migration can't break other worktrees.
+Run `bun test`, `bun run typecheck` and `bun run check` before handing off code changes.
 
 **Use Agent Browser (`agent-browser`) to verify user-facing changes** in the running
 app. Start `bun dev` in the worktree if needed. In another terminal in that same
@@ -78,7 +82,7 @@ Required env vars: `ADMIN_PASSWORD_HASH`, `PUBLIC_URL` (used to render full URLs
 
 ## Architecture
 
-shareit is a single-user personal sharing app with resource types — short links, sites, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; Drizzle with `@libsql/client` for local SQLite or hosted Turso Database (Rust). Keep worktrees and tests local. See the [transfer instructions](README.md#switch-to-turso-database-rust) for remote setup.
+shareit is a single-user personal sharing app with resource types — short links, sites, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; Drizzle with `@libsql/client` for local SQLite or hosted Turso Database (Rust). Worktrees share the `shareit-test` database. Automated tests stay local. See the [transfer instructions](README.md#switch-to-turso-database-rust) for remote setup.
 
 ### Layout
 

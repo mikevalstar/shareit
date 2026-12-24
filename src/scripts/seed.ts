@@ -1,11 +1,9 @@
-import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq } from "drizzle-orm";
 import { lstat } from "node:fs/promises";
 
 const env = process.env;
 if (
-  env.STORAGE_BACKEND === "r2" ||
-  env.TURSO_DB_URL ||
+  (env.STORAGE_BACKEND === "r2") !== !!env.TURSO_DB_URL ||
   env.SHAREIT_WORKTREE !== "1" ||
   env.NODE_ENV !== "development" ||
   !env.PORT ||
@@ -24,7 +22,12 @@ for (const path of ["data", env.DB_PATH, "uploads", "uploads/inbox"]) {
 
 const { db, schema: s } = await import("@/db");
 const { addPhoto } = await import("@/lib/photos");
-await migrate(db, { migrationsFolder: "./drizzle" });
+const { putFile } = await import("@/lib/storage");
+await import("./migrate");
+async function put(path: string, text: string) {
+  await putFile(path, text);
+  return Buffer.byteLength(text);
+}
 const key = "worktree_seed_v1";
 const ago = (days: number) => new Date(Date.now() - days * 86400000);
 
@@ -81,7 +84,7 @@ await db.transaction(async (tx) => {
       slug: "field-notes",
       filename: "field-notes.zip",
       fileCount: 1,
-      size: await Bun.write(sitePath, site),
+      size: await put(sitePath, site),
       createdAt: ago(7),
     })
     .run();
@@ -92,7 +95,7 @@ await db.transaction(async (tx) => {
       slug: "weekend23456",
       title: "Weekend itinerary",
       storagePath: planPath,
-      size: await Bun.write(planPath, plan),
+      size: await put(planPath, plan),
       createdAt: ago(3),
     })
     .run();
@@ -105,7 +108,7 @@ await db.transaction(async (tx) => {
       description: "Gear for two nights on the trail",
       mime: "text/plain",
       storagePath: filePath,
-      size: await Bun.write(filePath, notes),
+      size: await put(filePath, notes),
       createdAt: ago(4),
     })
     .run();
@@ -122,7 +125,7 @@ await db.transaction(async (tx) => {
         note,
         mime: "text/plain",
         storagePath,
-        size: await Bun.write(storagePath, note),
+        size: await put(storagePath, note),
         createdAt: ago(days),
         readAt: days > 1 ? ago(2) : null,
       })
