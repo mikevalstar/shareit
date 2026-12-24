@@ -7,6 +7,9 @@ An album is served at `{{SITE_URL}}/a/<slug>`; share that URL. Every photo also 
 or the whole album as a zip. Originals are kept exactly as uploaded, EXIF and GPS included, and the
 photo page shows the camera details. Strip sensitive metadata from copies before uploading if needed.
 A single-photo link also gives access to the album. Use a separate album to share just one picture.
+With R2, photo originals and derived images redirect to signed URLs valid for up to
+five minutes. Follow redirects without forwarding credentials. Share the stable Shareit
+URL, never the signed URL. Manual expiry cannot revoke a URL already issued.
 The full ZIP is at `{{SITE_URL}}/a/<slug>/download.zip` while the album is live.
 
 Titles must be nonblank and at most 200 characters. Descriptions allow up to 10,000 characters. Changing a slug breaks existing links.

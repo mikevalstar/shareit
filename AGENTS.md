@@ -209,8 +209,9 @@ until the owner drags photos around: `position` is null until a manual reorder, 
 by capture time, so later uploads append in capture order. The grid is justified rows done in CSS
 (flex-grow by aspect ratio), no JS. "Download all" streams a zip built on the fly with `client-zip`.
 
-Derived images are served with a public cache header and an image extension so Cloudflare caches
-them; originals are not, so every original download reaches the server and is tracked. Album page
+On disk, derived images have public cache headers. With R2, live album images and originals
+redirect to short-lived presigned URLs. Only requests to Shareit for the original count as downloads.
+Keep redirects private and uncached. Expired owner previews and album ZIPs stay proxied. Album page
 views are tracked as kind `album`, photo page views and original downloads as kind `photo`.
 
 ### Share API and llms.txt

@@ -79,3 +79,24 @@ test("R2 migration maps upload and inbox paths, verifies retries and refuses con
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("R2 public routes sign eligible objects only after access checks", async () => {
+  const root = await mkdtemp(join(tmpdir(), "shareit-downloads-"));
+  try {
+    const child = Bun.spawn(
+      [process.execPath, "--no-env-file", join(import.meta.dir, "scripts/test-downloads.ts")],
+      {
+        env: {
+          NODE_ENV: "development",
+          SHAREIT_WORKTREE: "1",
+          DB_PATH: join(root, "test.db"),
+          AUTO_TAGS: "off",
+        },
+        stderr: "inherit",
+      },
+    );
+    expect(await child.exited).toBe(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

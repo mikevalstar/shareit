@@ -1,3 +1,4 @@
+import { directDownload, directFileDisposition, disposition } from "@/lib/download";
 import { putFile, removeFile, storedFile, storedBody } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
@@ -203,12 +204,22 @@ filePublic.get("/f/:slug", async (c) => {
   const f = storedFile(row.storagePath);
   if (!(await f.exists())) return c.notFound();
   await track(c, "file", row.id, "download");
-  const ascii = row.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const mode = directFileDisposition(row.mime, row.size);
+  if (mode) {
+    const redirect = directDownload(
+      c.req.method,
+      row.storagePath,
+      row.expiresAt,
+      row.mime,
+      disposition(mode, row.filename),
+    );
+    if (redirect) return redirect;
+  }
   return new Response(storedBody(row.storagePath), {
     headers: {
       "Content-Type": row.mime,
       "Content-Length": String(row.size),
-      "Content-Disposition": `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+      "Content-Disposition": disposition("inline", row.filename),
       // Uploads can be HTML or SVG; viewed inline they must not run script on this origin.
       "Content-Security-Policy": "sandbox",
       "X-Content-Type-Options": "nosniff",

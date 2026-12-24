@@ -4,7 +4,10 @@
 
 A file is served at `{{SITE_URL}}/f/<slug>` with its original name and type; share that URL. The
 browser shows it inline when it can (PDFs, images, text) and downloads it otherwise. HTML and SVG
-are shown with scripts disabled. Every download is counted.
+are shown with scripts disabled. With R2, images and files of at least 1 MiB may redirect
+to a signed URL. Follow redirects without forwarding credentials. Share only the stable
+Shareit URL. Signed URLs expire within five minutes. Shareit counts download requests
+at the stable URL. Some large files are delivered as attachments.
 
 Upload — **one file per request**, multipart field `file`, up to 100 MB by default (keep the whole
 request under 100 MB including multipart overhead). Optional form fields: `slug` (letters,

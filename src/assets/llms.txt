@@ -17,7 +17,7 @@ Cloudflare error 1010. For a revision, find the original first and use its updat
 
 - [Plans]({{SITE_URL}}/llms/plans.txt) — Self-contained HTML reports, diagrams and demos, password protection, revisions and dynamic data.
 - [Sites]({{SITE_URL}}/llms/sites.txt) — Deploy or replace a static website from a ZIP.
-- [Files]({{SITE_URL}}/llms/files.txt) — Share individual downloads such as PDFs or archives.
+- [Files]({{SITE_URL}}/llms/files.txt) — Share stable download links. Follow temporary R2 redirects without forwarding credentials.
 - [Snippets]({{SITE_URL}}/llms/snippets.txt) — Publish syntax-highlighted source or configuration files.
 - [Links]({{SITE_URL}}/llms/links.txt) — Shorten a URL or change its destination.
 - [Polls]({{SITE_URL}}/llms/polls.txt) — Collect votes and read results.

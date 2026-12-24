@@ -1,3 +1,4 @@
+import { directDownload, disposition } from "@/lib/download";
 import { storedBody, storedFile } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
@@ -489,17 +490,25 @@ albumPublic.get("/a/:slug/:photoId", async (c) => {
 albumPublic.get("/a/:slug/:photoId/thumb.webp", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: true });
   if (!found) return c.notFound();
-  return new Response(storedBody(photoPaths(found.photo).thumb), {
-    headers: { "Content-Type": "image/webp", "Cache-Control": photoCache(found.album, "public") },
-  });
+  const path = photoPaths(found.photo).thumb;
+  return (
+    directDownload(c.req.method, path, found.album.expiresAt, "image/webp") ??
+    new Response(storedBody(path), {
+      headers: { "Content-Type": "image/webp", "Cache-Control": photoCache(found.album, "public") },
+    })
+  );
 });
 
 albumPublic.get("/a/:slug/:photoId/display.jpg", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: true });
   if (!found) return c.notFound();
-  return new Response(storedBody(photoPaths(found.photo).display), {
-    headers: { "Content-Type": "image/jpeg", "Cache-Control": photoCache(found.album, "public") },
-  });
+  const path = photoPaths(found.photo).display;
+  return (
+    directDownload(c.req.method, path, found.album.expiresAt, "image/jpeg") ??
+    new Response(storedBody(path), {
+      headers: { "Content-Type": "image/jpeg", "Cache-Control": photoCache(found.album, "public") },
+    })
+  );
 });
 
 /* Not publicly cacheable on purpose: every original download should reach us to be counted. */
@@ -508,15 +517,19 @@ albumPublic.get("/a/:slug/:photoId/original", async (c) => {
   if (!found) return c.notFound();
   const { photo } = found;
   await track(c, "photo", photo.id, "download");
-  const ascii = photo.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return new Response(storedBody(photoPaths(photo).original), {
-    headers: {
-      "Content-Type": photo.mime,
-      "Content-Length": String(photo.size),
-      "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(photo.filename)}`,
-      "Cache-Control": photoCache(found.album, "private"),
-    },
-  });
+  const path = photoPaths(photo).original;
+  const attachment = disposition("attachment", photo.filename);
+  return (
+    directDownload(c.req.method, path, found.album.expiresAt, photo.mime, attachment) ??
+    new Response(storedBody(path), {
+      headers: {
+        "Content-Type": photo.mime,
+        "Content-Length": String(photo.size),
+        "Content-Disposition": attachment,
+        "Cache-Control": photoCache(found.album, "private"),
+      },
+    })
+  );
 });
 
 // ─── API (X-Share-Key) ──────────────────────────────────────────────────────

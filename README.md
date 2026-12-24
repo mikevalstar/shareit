@@ -14,7 +14,7 @@ To get an alert when someone sends a file, open Settings in the installed app an
 
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).
 - **Sites** at `/sites/<slug>/` — deploy a ZIP as one static site with page view tracking.
-- **Files** at `/f/<slug>` — uploads stored on disk, downloads tracked.
+- **Files** at `/f/<slug>` — uploads on disk or private R2, downloads tracked.
 - **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted with Shiki. Visitors can wrap long lines and copy individual files. Link previews show the title and file count.
 - **Inbox** at `/inbox` — a public file drop with private admin downloads, limited to 30 uploads an hour across all senders.
 - **Plans** at `/p/<slug>.html` — HTML documents pushed by API and updated in place.
@@ -384,8 +384,9 @@ Unknown or repeated IDs return 400 and leave the poll unchanged. Full examples a
 
 One photo per request; behind Cloudflare each request must stay under 100 MB.
 Accepted formats: JPEG, PNG, WebP, AVIF, TIFF (no RAW).
-Expiry blocks new public requests immediately. Thumbnails and display images can stay cached
-for up to seven days. A scheduled expiry caps the lifetime of newly served copies.
+Expiry blocks new public requests to Shareit immediately. With disk storage, thumbnails
+and display images can stay cached for up to seven days, capped at scheduled expiry.
+With R2, follow the temporary redirects described below.
 
 ### Sites
 
@@ -450,6 +451,20 @@ covers the contract.
 bun run build       # bundles Tailwind to public/app.css
 bun run start       # runs the server
 ```
+
+### Direct downloads from R2
+
+Keep sharing the Shareit URL. With R2 enabled, album thumbnails, display images,
+originals, common raster images in Files and other Files uploads of at least 1 MiB
+use a 307 redirect to a private object. Shareit checks access and tracks downloads
+before redirecting. The signed URL works for up to five minutes, capped at any
+scheduled expiry. Anyone with it can reuse it during that window, even after a
+manual expiry. Such requests bypass both Shareit tracking and the share domain's
+CDN cache. Do not log or share these URLs.
+
+HTML, XML and SVG stay behind the Shareit sandbox. Large files without a recognized
+inline format download as attachments. Small non-image files, album ZIPs, inbox
+downloads, plans and sites still stream through Shareit. Uploads are unchanged.
 
 ### Copy uploads to a private R2 bucket
 
