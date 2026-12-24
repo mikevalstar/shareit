@@ -1,7 +1,7 @@
 import { InboxFileDialog } from "@/components/inbox-file-dialog";
 import { ItemTagsDialog } from "@/components/item-tags";
 import type { FC, PropsWithChildren } from "hono/jsx";
-import { LogOut, Settings } from "lucide-static";
+import { LogOut, Settings, Video } from "lucide-static";
 import { Brand } from "@/components/brand-mark";
 import {
   CodeIcon,
@@ -23,6 +23,7 @@ export type NavKey =
   | "settings"
   | "home"
   | "links"
+  | "videos"
   | "files"
   | "sites"
   | "snippets"
@@ -43,6 +44,12 @@ const NAV_ITEMS: NavItem[] = [
   { key: "plans", label: "Plans", href: "/admin/plans", icon: FileTextIcon },
   { key: "polls", label: "Polls", href: "/admin/polls", icon: VoteIcon },
   { key: "albums", label: "Albums", href: "/admin/albums", icon: ImagesIcon },
+  {
+    key: "videos",
+    label: "Videos",
+    href: "/admin/videos",
+    icon: ({ size }) => <Icon svg={Video} size={size} />,
+  },
   { key: "inbox", label: "Inbox", href: "/admin/inbox", icon: InboxIcon },
 ];
 

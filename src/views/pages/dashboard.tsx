@@ -37,6 +37,7 @@ type AdminListItem = {
   label: string;
   kind: Exclude<EventKind, "photo">;
   id: string;
+  video: boolean;
   image?: string | null;
   createdAt: Date;
   views: number;
@@ -52,6 +53,7 @@ const shortcuts = [
   ["snippet", "New snippet", "/admin/new/snippet", "snippets"],
   ["plan", "Publish a plan", "/admin/plans", "plans"],
   ["poll", "New poll", "/admin/new/poll", "polls"],
+  ["video", "Upload video", "/admin/videos", "videos"],
   ["album", "New album", "/admin/new/album", "albums"],
 ] as const;
 
@@ -61,6 +63,7 @@ export const Dashboard: FC<{
     links: number;
     sites: number;
     files: number;
+    videos: number;
     snippets: number;
     plans: number;
     polls: number;
@@ -223,7 +226,8 @@ export const Dashboard: FC<{
         <div id="recent-shares">
           <script dangerouslySetInnerHTML={{ __html: VIEW_SWITCH }} />
           {items.map((it) => {
-            const url = fullUrl(it.kind, it.slug);
+            const kind = it.video ? "video" : it.kind;
+            const url = fullUrl(kind, it.slug);
             return (
               <ShareRow
                 tags={{ kind: it.kind === "shortlink" ? "links" : it.kind + "s", id: it.id }}
@@ -231,21 +235,21 @@ export const Dashboard: FC<{
                   <ShareThumbnail
                     kind={it.kind}
                     id={it.id}
-                    href={publicUrl(it.kind, it.slug)}
+                    href={publicUrl(kind, it.slug)}
                     image={it.image}
                   />
                 }
                 body={
                   <div class="share-caption min-w-0">
                     <div class="share-kind hidden items-center gap-1.5 text-xs font-semibold capitalize text-text-muted [&>span]:size-6 [&>span]:rounded-lg">
-                      <KindBadge kind={it.kind} size={14} />
-                      {it.kind === "shortlink" ? "link" : it.kind}
+                      <KindBadge kind={kind} size={14} />
+                      {kind === "shortlink" ? "link" : kind}
                     </div>
                     <RowBody
-                      href={publicUrl(it.kind, it.slug)}
+                      href={publicUrl(kind, it.slug)}
                       title={url}
                       label={it.label}
-                      prefix={prefixFor(it.kind)}
+                      prefix={prefixFor(kind)}
                       slug={it.kind === "plan" ? `${it.slug}.html` : it.slug}
                     />
                   </div>
@@ -266,7 +270,7 @@ export const Dashboard: FC<{
                     </IconButton>
                     <IconButton
                       as="a"
-                      href={publicUrl(it.kind, it.slug)}
+                      href={publicUrl(kind, it.slug)}
                       title="Open"
                       aria-label="Open"
                     >
@@ -314,6 +318,7 @@ function deltaPct(current: number, prior: number): number {
 function prefixFor(kind: string): string {
   if (kind === "shortlink") return "/";
   if (kind === "site") return "/sites/";
+  if (kind === "video") return "/v/";
   if (kind === "file") return "/f/";
   if (kind === "plan") return "/p/";
   if (kind === "poll") return "/poll/";

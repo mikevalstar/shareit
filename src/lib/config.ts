@@ -5,6 +5,7 @@ export const siteUrl = (
 export function fullUrl(kind: string, slug: string): string {
   if (kind === "shortlink") return `${siteUrl}/${slug}`;
   if (kind === "site") return `${siteUrl}/sites/${slug}/`;
+  if (kind === "video") return `${siteUrl}/v/${slug}`;
   if (kind === "file") return `${siteUrl}/f/${slug}`;
   if (kind === "plan") return `${siteUrl}/p/${slug}.html`;
   if (kind === "poll") return `${siteUrl}/poll/${slug}`;

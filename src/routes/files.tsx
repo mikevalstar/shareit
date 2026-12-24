@@ -1,3 +1,4 @@
+import { videoChunk, videoLimit, videoTypes } from "@/lib/videos";
 import { warmThumbnail } from "@/lib/thumbnail-cache";
 import { directDownload, directFileDisposition, disposition } from "@/lib/download";
 import { putFile, removeFile, storedFile, storedBody } from "@/lib/storage";
@@ -53,13 +54,14 @@ function cleanFilename(name: string) {
 }
 
 async function storeFile(
-  file: File,
+  file: Blob,
   slug: string,
   expiresAt: Date | null,
-  description: string | null = null,
+  description: string | null,
+  name: string,
 ): Promise<FileShare | undefined> {
   const id = newId();
-  const filename = cleanFilename(file.name);
+  const filename = cleanFilename(name);
   const ext = extname(filename).toLowerCase();
   const storagePath = join(UPLOAD_DIR, `${id}${/^\.[a-z0-9]{1,16}$/.test(ext) ? ext : ""}`);
   const mime = /^[\w.+-]+\/[\w.+-]+$/.test(file.type) ? file.type : "application/octet-stream";
@@ -90,13 +92,15 @@ const slugSchema = z
   .optional()
   .or(z.literal(""));
 
-filesAdmin.get("/files", async (c) => {
+filesAdmin.get("/:scope{files|videos}", async (c) => {
+  const videos = c.req.param("scope") === "videos";
+  const scope = videos ? "videos" : "files";
   const pq = readPageQuery(c);
   const {
     total,
     rows: all,
     error,
-  } = await sharePage(pq, "files", (ids) =>
+  } = await sharePage(pq, scope, (ids) =>
     db.select().from(schema.files).where(inArray(schema.files.id, ids)).all(),
   );
   const now = new Date();
@@ -119,8 +123,50 @@ filesAdmin.get("/files", async (c) => {
     };
   });
 
-  const meta = buildPageMeta("/admin/files", pq, total, error);
-  return c.html(<Files rows={rows} suggestedSlug={newSlug()} now={now} meta={meta} />);
+  const meta = buildPageMeta(c.req.path, pq, total, error);
+  return c.html(
+    <Files
+      kind={videos ? "video" : "file"}
+      rows={rows}
+      suggestedSlug={newSlug()}
+      now={now}
+      meta={meta}
+    />,
+  );
+});
+
+filesAdmin.post("/videos", async (c) => {
+  const form = await c.req.parseBody();
+  const slug = slugSchema.safeParse(form.slug);
+  const description = form.description ?? "";
+  if (
+    !(form.file instanceof File) ||
+    !slug.success ||
+    typeof description !== "string" ||
+    description.length > 500 ||
+    typeof form.token !== "string"
+  )
+    return c.text("Invalid upload", 400);
+  const total = Number(form.total);
+  if (total > videoLimit) return c.text("Video too large", 413);
+  if (!form.token && slug.data && (await fileSlugTaken(slug.data)))
+    return c.text("Slug is already taken", 409);
+  const chunk = await videoChunk(form.file, form.token, Number(form.offset), total);
+  if (!chunk) return c.text("Invalid video or chunk", 400);
+  if (!chunk.blob) return c.json({ token: chunk.token });
+  try {
+    const saved = await storeFile(
+      chunk.blob,
+      slug.data || (await freeSlug(fileSlugTaken)),
+      null,
+      description.trim() || null,
+      chunk.name,
+    );
+    if (!saved) return c.text("Slug is already taken", 409);
+    return c.json({ url: fullUrl("video", saved.slug) }, 201);
+  } finally {
+    await chunk.cleanup();
+  }
 });
 
 filesAdmin.post("/files", async (c) => {
@@ -139,9 +185,10 @@ filesAdmin.post("/files", async (c) => {
     slugInput.data || (await freeSlug(fileSlugTaken)),
     null,
     description.trim() || null,
+    file.name,
   );
   if (!saved) return c.text("Slug is already taken", 409);
-  return c.redirect("/admin/files");
+  return c.redirect(videoTypes.includes(saved.mime) ? "/admin/videos" : "/admin/files");
 });
 
 filesAdmin.get("/files/:id/description", async (c) => {
@@ -160,7 +207,7 @@ filesAdmin.post("/files/:id/describe", async (c) => {
   return c.json({ status: "pending" }, 202);
 });
 
-filesAdmin.post("/files/:id/description", async (c) => {
+filesAdmin.post("/:scope{files|videos}/:id/description", async (c) => {
   const id = c.req.param("id");
   const { description } = await c.req.parseBody();
   if (typeof description !== "string" || description.length > 500)
@@ -173,10 +220,10 @@ filesAdmin.post("/files/:id/description", async (c) => {
     .set({ description: description.trim() || null })
     .where(eq(schema.files.id, id))
     .run();
-  return c.redirect("/admin/files");
+  return c.redirect("/admin/" + c.req.param("scope"));
 });
 
-filesAdmin.post("/files/:id/expire", async (c) => {
+filesAdmin.post("/:scope{files|videos}/:id/expire", async (c) => {
   const id = c.req.param("id");
   const row = await db.select().from(schema.files).where(eq(schema.files.id, id)).get();
   if (!row) return c.notFound();
@@ -185,7 +232,7 @@ filesAdmin.post("/files/:id/expire", async (c) => {
     .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.files.id, id))
     .run();
-  return c.redirect("/admin/files");
+  return c.redirect("/admin/" + c.req.param("scope"));
 });
 
 export const filePublic = new Hono();
@@ -295,6 +342,8 @@ fileApi.post("/files", async (c) => {
     file,
     slug ?? (await freeSlug(fileSlugTaken)),
     expiresAt ? new Date(expiresAt) : null,
+    null,
+    file.name,
   );
   if (!row) return c.json({ error: "Slug is already taken" }, 409);
   await uploadTags(c, "files", row.id);

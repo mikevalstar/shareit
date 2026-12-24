@@ -18,6 +18,7 @@ import { pollApi, pollPublic, pollsAdmin } from "./routes/polls";
 import { linkApi, shortlinkPublic, shortlinksAdmin } from "./routes/shortlinks";
 import { siteApi, sitePublic, sitesAdmin } from "./routes/sites";
 import { snippetApi, snippetPublic, snippetsAdmin } from "./routes/snippets";
+import { videoPublic } from "./routes/videos";
 import { visitorsAdmin } from "./routes/visitors";
 import { Home, Login } from "./views/pages";
 
@@ -106,6 +107,7 @@ app.route("/api", siteApi);
 app.route("/api", snippetApi);
 app.route("/api", linkApi);
 
+app.route("/", videoPublic);
 app.route("/", filePublic);
 app.route("/", sitePublic);
 app.route("/", snippetPublic);

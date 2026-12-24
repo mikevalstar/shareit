@@ -1,6 +1,6 @@
 # shareit
 
-Personal sharing system: short URLs, static sites, files, code snippets, published HTML plans, polls, and photo albums, all with tracking.
+Personal sharing system: short URLs, static sites, files, videos, code snippets, published HTML plans, polls, and photo albums, all with tracking.
 
 Built with [Hono](https://hono.dev) + JSX SSR, SQLite via [Drizzle ORM](https://orm.drizzle.team), and [Bun](https://bun.sh).
 
@@ -15,6 +15,11 @@ To get an alert when someone sends a file, open Settings in the installed app an
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).
 - **Sites** at `/sites/<slug>/` — deploy a ZIP as one static site with page view tracking.
 - **Files** at `/f/<slug>` — uploads on disk or private R2, downloads tracked.
+- **Videos** at `/v/<slug>` — Video.js plays the original MP4, MOV or WebM without transcoding.
+  Codec support depends on the browser. H.264 MP4 is a good default. The admin uploads up to
+  1 GiB in 16 MiB requests, using temporary disk space on one server until the file is complete.
+  Files and Videos share slugs, private descriptions and expiry. Original `/f/` URLs still work.
+  The first playback per page counts once. Preloading and seeking do not count as views.
 - **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted with Shiki. Visitors can wrap long lines and copy individual files. Link previews show the title and file count.
 - **Inbox** at `/inbox` — a public file drop with private admin downloads, limited to 30 uploads an hour across all senders.
 - **Plans** at `/p/<slug>.html` — HTML documents pushed by API and updated in place.
@@ -203,6 +208,7 @@ Without these tools, PDFs get a file type and size card like other unsupported f
 | `/admin/links`           | Manage short links + create inline |
 | `/admin/sites`           | Deploy, republish, search and delete sites |
 | `/sites/:slug/*`          | Public static site and assets |
+| `/admin/videos`          | Upload videos and copy player links |
 | `/admin/files`           | Manage files + drag-drop upload  |
 | `/admin/inbox`           | Review, download, and delete inbox files |
 | `/admin/plans`           | Manage HTML plans and plan passwords |
@@ -215,6 +221,7 @@ Without these tools, PDFs get a file type and size card like other unsupported f
 | `/admin/albums/:id`      | Album details, photo upload, drag reorder |
 | `/inbox`                 | Public inbox file drop           |
 | `/:slug`                 | Public short URL redirect        |
+| `/v/:slug`               | Public video player              |
 | `/f/:slug`               | Public file download             |
 | `/s/:slug`               | Public snippet view              |
 | `/s/:slug/og.png`        | Generated snippet preview image  |
@@ -257,7 +264,8 @@ Plan HTML, dynamic documents, code, file contents, individual photos and Inbox s
 
 Use the filter button or type `type:image tag:travel after:2026-06-01 before:2026-07-01`.
 Dates use UTC, including the start date and excluding the end date. Plans use the last HTML
-update, other shares use creation time. Images are a subset of Files.
+update, other shares use creation time. Images and videos are subsets of Files in search. Use `type:video` for videos.
+Video results include `playerUrl` alongside the original file URL.
 
 Agents can send `q`, `type`, `tag`, `after`, `before` and `page` with the usual `X-Share-Key`.
 The response includes `page`, `pageSize`, `total` and `results` with type, slug, title, public URL,

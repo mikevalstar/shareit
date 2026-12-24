@@ -1,3 +1,4 @@
+import { videoTypes } from "@/lib/videos";
 import { directDownload } from "@/lib/download";
 import { storedFile } from "@/lib/storage";
 import { searchShares, shareKinds } from "@/lib/search";
@@ -69,6 +70,7 @@ admin.get("/", async (c) => {
       .select({
         links: db.$count(schema.shortlinks),
         files: db.$count(schema.files),
+        videos: db.$count(schema.files, inArray(schema.files.mime, videoTypes)),
         sites: db.$count(schema.sites),
         snippets: db.$count(schema.snippets),
         plans: db.$count(schema.plans),
@@ -89,6 +91,7 @@ admin.get("/", async (c) => {
     eventDayTotals(now, 30),
   ]);
   const { thisWeek, lastWeek, ...counts } = totals!;
+  counts.files -= counts.videos;
   const linkIds = page.filter((it) => it.kind === "links").map((it) => it.resource);
   const images = new Map(
     linkIds.length
@@ -105,6 +108,7 @@ admin.get("/", async (c) => {
   );
   const rows = page.map((it) => ({
     kind: shareKinds[it.kind],
+    video: !!it.video,
     id: it.resource,
     label: it.label,
     slug: it.slug,

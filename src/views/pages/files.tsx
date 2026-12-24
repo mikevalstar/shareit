@@ -24,7 +24,11 @@ import { Textarea } from "@/components/textarea";
 import { Sparkline } from "@/components/sparkline";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { formatSize, publicUrl } from "@/lib/format";
+import { chunkSize, videoAccept, videoLimit } from "@/lib/videos";
+import { staticUrl } from "@/lib/static-url";
 import { Layout } from "@/views/layout";
+
+const uploadScript = await staticUrl("video-upload.js");
 
 export type FileRow = {
   id: string;
@@ -41,43 +45,48 @@ export type FileRow = {
 };
 
 export const Files: FC<{
-  kind?: "site" | "file";
+  kind?: "site" | "file" | "video";
   rows: FileRow[];
   suggestedSlug: string;
   now: Date;
   meta: PageMetaView;
 }> = ({ kind = "file", rows, suggestedSlug, now, meta }) => {
   const site = kind === "site";
-  const title = site ? "Sites" : "Files";
-  const plural = site ? "sites" : "files";
+  const video = kind === "video";
+  const title = video ? "Videos" : site ? "Sites" : "Files";
+  const plural = video ? "videos" : site ? "sites" : "files";
   const base = `/admin/${plural}`;
-  const prefix = site ? "/sites/" : "/f/";
+  const prefix = video ? "/v/" : site ? "/sites/" : "/f/";
   const host = hostOf(siteUrl);
   return (
     <Layout title={title} authed active={plural}>
       <PageHero
         title={title}
         lede={
-          site
-            ? "Drop a ZIP with index.html to deploy a static site. Use relative paths for assets and links."
-            : "Drop a file or paste an image to upload it instantly."
+          video
+            ? "Drop an MP4, MOV or WebM up to 1 GB. For the widest browser support, use H.264 MP4."
+            : site
+              ? "Drop a ZIP with index.html to deploy a static site. Use relative paths for assets and links."
+              : "Drop a file or paste an image to upload it instantly."
         }
       />
 
       <CreateBar>
         <form
           id="upload-form"
+          data-chunk={video ? chunkSize : undefined}
+          data-limit={video ? videoLimit : undefined}
           method="post"
           action={base}
           enctype="multipart/form-data"
           class={`grid items-end gap-3 [&>div]:min-w-0 ${site ? "md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]" : "md:grid-cols-2"}`}
         >
           <div>
-            <Label for="file">{site ? "Site ZIP" : "File"}</Label>
+            <Label for="file">{video ? "Video" : site ? "Site ZIP" : "File"}</Label>
             <Input
               id="file"
               type="file"
-              accept={site ? ".zip" : undefined}
+              accept={video ? videoAccept : site ? ".zip" : undefined}
               name="file"
               required
               class="file:mr-3 file:rounded file:border-0 file:bg-(--color-muted-bg) file:px-3 file:py-0 file:text-(--color-text)"
@@ -105,7 +114,7 @@ export const Files: FC<{
                 rows={3}
                 class="block resize-y font-sans!"
                 maxlength={500}
-                placeholder="Leave blank for AI on images"
+                placeholder={video ? "Private notes for search" : "Leave blank for AI on images"}
               />
             </div>
           )}
@@ -119,6 +128,13 @@ export const Files: FC<{
                 <option value="30">After 30 days</option>
               </select>
             </div>
+          )}
+          {video && (
+            <p
+              id="video-status"
+              class="col-span-full break-words text-sm text-text-muted empty:hidden"
+              role="status"
+            />
           )}
           <Button type="submit" class={site ? undefined : "col-span-full ml-auto"}>
             {site ? "Deploy" : "Upload"}
@@ -137,7 +153,13 @@ export const Files: FC<{
             <ShareRow
               tags={{ kind: site ? "sites" : "files", id: r.id }}
               status={expired ? "Expired" : undefined}
-              badge={<ShareThumbnail kind={kind} id={r.id} href={publicUrl(kind, r.slug)} />}
+              badge={
+                <ShareThumbnail
+                  kind={video ? "file" : kind}
+                  id={r.id}
+                  href={publicUrl(kind, r.slug)}
+                />
+              }
               body={
                 <RowBody
                   href={publicUrl(kind, r.slug)}
@@ -201,10 +223,12 @@ export const Files: FC<{
                         id={`edit-${r.id}`}
                         popover="auto"
                         method="post"
-                        action={`/admin/files/${r.id}/description`}
+                        action={`${base}/${r.id}/description`}
                         class="fixed inset-0 m-auto w-[min(28rem,calc(100%_-_2rem))] rounded-3xl border border-border bg-white p-6 text-text shadow-xl backdrop:bg-text/35"
                       >
-                        <Label for={`description-${r.id}`}>File description</Label>
+                        <Label for={`description-${r.id}`}>
+                          {video ? "Video" : "File"} description
+                        </Label>
                         <textarea
                           class={cls.input}
                           name="description"
@@ -317,6 +341,7 @@ export const Files: FC<{
       </div>
 
       <ClipboardScript />
+      {video && <script type="module" src={uploadScript} />}
       <script
         dangerouslySetInnerHTML={{
           __html: `
@@ -357,9 +382,9 @@ export const Files: FC<{
                 return;
               }
               input.files = dt.files;
-              form.submit();
+              form.requestSubmit();
             }
-            if (!${site}) {
+            if (!${site || video}) {
               document.querySelectorAll('[data-describe]').forEach(button => {
                 const id = button.dataset.describe;
                 const url = '/admin/files/' + id;

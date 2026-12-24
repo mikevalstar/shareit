@@ -1,4 +1,5 @@
-import { and, sql, type SQL } from "drizzle-orm";
+import { videoTypes } from "./videos";
+import { and, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db, isTurso } from "@/db";
 import { fullUrl, siteUrl } from "./config";
@@ -20,6 +21,7 @@ type Hit = {
   slug: string;
   label: string;
   tags: string;
+  video: number;
   dated: number;
   expires_at: number | null;
 };
@@ -67,20 +69,27 @@ function invalid(error: string) {
   return { items: [] as Hit[], total: 0, error };
 }
 
-export async function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind) {
+export async function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind | "videos") {
   if (pq.q.length > 2048 || pq.q.includes("\0"))
     return invalid("Use a search of at most 2,048 characters.");
   const { terms, tags, type, after, before } = parse(pq.q, filters);
   if (terms.length + tags.length > 32) return invalid("Use up to 32 search terms and tags.");
   const conditions: SQL[] = [];
-  if (scope) conditions.push(sql`kind=${scope}`);
+  const isVideo = sql`kind='files' AND ${inArray(sql`details`, videoTypes)}`;
+  if (scope === "videos" || scope === "files") {
+    conditions.push(
+      sql`kind='files'`,
+      scope === "videos" ? inArray(sql`details`, videoTypes) : notInArray(sql`details`, videoTypes),
+    );
+  } else if (scope) conditions.push(sql`kind=${scope}`);
   if (type !== undefined) {
     const kind = (Object.keys(shareKinds) as Kind[]).find(
       (k) => k === type || k.slice(0, -1) === type || shareKinds[k] === type,
     );
     if (type === "image") conditions.push(sql`kind='files' AND details LIKE 'image/%'`);
+    else if (type === "video") conditions.push(isVideo);
     else if (kind) conditions.push(sql`kind=${kind}`);
-    else return invalid("Choose link, file, image, site, snippet, plan, poll or album.");
+    else return invalid("Choose link, file, image, video, site, snippet, plan, poll or album.");
   }
   if (
     ![after, before].every((value) => value === undefined || z.iso.date().safeParse(value).success)
@@ -109,6 +118,11 @@ export async function searchShares(pq: PageQuery, filters: Filters = {}, scope?:
         .split("/")
         .pop()!;
       const slug = canonical.startsWith(siteUrl + "/p/") ? last.replace(/\.html$/, "") : last;
+      if (slug && fullUrl("video", slug) === canonical) {
+        conditions.push(sql`(${isVideo}) AND slug=${slug}`);
+        weights.push(sql`CASE WHEN slug=${slug} THEN 4 ELSE 1 END`);
+        continue;
+      }
       const kind =
         slug &&
         (Object.keys(shareKinds) as Kind[]).find(
@@ -150,7 +164,8 @@ export async function searchShares(pq: PageQuery, filters: Filters = {}, scope?:
   const count = sql`SELECT count(*) AS n FROM search_items d ${where}`;
   const totalColumn = terms.length ? sql`count(*) OVER ()` : sql`(${count})`;
   const items = await db.all<Hit & { total: number }>(sql`
-    SELECT kind,resource,slug,label,tags,dated,expires_at,${totalColumn} AS total
+    SELECT kind,resource,slug,label,tags,dated,expires_at,
+      (${isVideo}) AS video,${totalColumn} AS total
     FROM search_items d ${where}
     ORDER BY ${rank} dated DESC,id DESC LIMIT ${pq.limit} OFFSET ${pq.offset}`);
   // An out-of-range page has no row carrying the total.
@@ -161,7 +176,7 @@ export async function searchShares(pq: PageQuery, filters: Filters = {}, scope?:
 // The individual admin lists need their native rows, in search order.
 export async function sharePage<T extends { id: string }>(
   pq: PageQuery,
-  kind: Kind,
+  kind: Kind | "videos",
   load: (ids: string[]) => Promise<T[]>,
 ) {
   const { items, total, error } = await searchShares(pq, {}, kind);

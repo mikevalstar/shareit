@@ -17,11 +17,12 @@ searchApi.get("/search", async (c) => {
     page: pq.page,
     pageSize: pq.limit,
     total,
-    results: items.map(({ kind, slug, label, tags, dated, expires_at }) => ({
+    results: items.map(({ kind, slug, label, tags, dated, expires_at, video }) => ({
       type: kind.slice(0, -1),
       slug,
       title: label,
       url: fullUrl(shareKinds[kind], slug),
+      playerUrl: video ? fullUrl("video", slug) : undefined,
       tags: tags ? tags.split("\n") : [],
       date: new Date(dated * 1000),
       expired: expires_at !== null && expires_at * 1000 <= now,

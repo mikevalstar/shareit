@@ -45,9 +45,11 @@ export const SearchFilters: FC<{ all: boolean }> = ({ all }) => (
             <Label for="filter-type">Share type</Label>
             <select id="filter-type" name="type" class={cls.input}>
               <option value="">All shares</option>
-              {["Album", "File", "Image", "Link", "Plan", "Poll", "Site", "Snippet"].map((type) => (
-                <option value={type.toLowerCase()}>{type}</option>
-              ))}
+              {["Album", "File", "Image", "Link", "Plan", "Poll", "Site", "Snippet", "Video"].map(
+                (type) => (
+                  <option value={type.toLowerCase()}>{type}</option>
+                ),
+              )}
             </select>
           </div>
         )}

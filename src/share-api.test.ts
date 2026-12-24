@@ -2296,3 +2296,103 @@ describe("visitor map", () => {
     expect((await request("/admin/visitors")).headers.get("location")).toBe("/login");
   });
 });
+
+describe("video shares", () => {
+  const headers = { "X-API-Key": process.env.ADMIN_API_KEY! };
+  const slug = "video-test-123";
+  const content = "0000ftypisom0123456789";
+  const send = (data: string, fields: Record<string, string> = {}) =>
+    request("/admin/videos", {
+      method: "POST",
+      headers,
+      body: upload("clip.mp4", data, "video/mp4", {
+        slug,
+        token: "",
+        offset: "0",
+        total: String(data.length),
+        description: "<test>",
+        ...fields,
+      }),
+    });
+
+  test("authenticated uploads validate the container, size and upload offset", async () => {
+    expect((await request("/admin/videos", { method: "POST" })).status).toBe(302);
+    expect((await send("not a video")).status).toBe(400);
+    expect((await send(content, { total: String(2 ** 31) })).status).toBe(413);
+    expect(
+      (await send(content, { token: "missing", offset: "1", total: String(content.length + 1) }))
+        .status,
+    ).toBe(400);
+  });
+
+  test("chunks publish only when complete and cannot be replayed", async () => {
+    const { chunkSize } = await import("@/lib/videos");
+    const fields = { slug: "video-parts", total: String(chunkSize + 3) };
+    const first = await send(content.padEnd(chunkSize, "0"), fields);
+    const { token } = (await first.json()) as { token: string };
+    expect(token).toBeTruthy();
+    const path = "/v/video-parts/media";
+    expect((await request(path)).status).toBe(404);
+    const finish = () => send("end", { ...fields, token, offset: String(chunkSize) });
+    expect((await finish()).status).toBe(201);
+    expect((await finish()).status).toBe(400);
+    const tail = await request(path, { headers: { Range: "bytes=-4" } });
+    expect(await tail.text()).toBe("0end");
+  });
+
+  test("player links, byte ranges, playback tracking and expiry", async () => {
+    const created = await send(content);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ url: SITE + "/v/" + slug });
+    expect((await send(content)).status).toBe(409);
+    const path = "/v/" + slug;
+    const adminPage = await (await request("/admin/videos?q=" + slug, { headers })).text();
+    expect(adminPage).toContain(SITE + path);
+    expect(await (await request("/admin/files?q=" + slug, { headers })).text()).not.toContain(
+      "clip.mp4",
+    );
+    expect(await (await request("/admin?q=" + slug, { headers })).text()).toContain(SITE + path);
+    const page = await (await request(path)).text();
+    expect(page).toContain("video.core.min.js");
+    expect(page).not.toContain("&lt;test&gt;");
+    expect(page).not.toContain("<test>");
+    const search = await call("GET", "/api/search?type=video&q=" + encodeURIComponent(SITE + path));
+    expect(await search.json()).toMatchObject({
+      total: 1,
+      results: [{ type: "file", url: SITE + "/f/" + slug, playerUrl: SITE + path }],
+    });
+    const media = path + "/media";
+    const range = (value: string) => request(media, { headers: { Range: value } });
+    expect(await (await request(media)).text()).toBe(content);
+    const partial = await range("bytes=4-7");
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get("content-range")).toBe("bytes 4-7/" + content.length);
+    expect(await partial.text()).toBe("ftyp");
+    expect(await (await range("bytes=-4")).text()).toBe("6789");
+    expect(await (await range("bytes=12-")).text()).toBe("0123456789");
+    expect((await range("bytes=999-")).status).toBe(416);
+    const row = await db.$client.execute({
+      sql: "SELECT id FROM files WHERE slug=?",
+      args: [slug],
+    });
+    const id = String(row.rows[0]!.id);
+    const events = async () =>
+      (
+        await db.$client.execute({
+          sql: "SELECT action FROM events WHERE resource_id=?",
+          args: [id],
+        })
+      ).rows.map((r) => r.action);
+    expect(await events()).toEqual([]);
+    expect((await request(path + "/play", { method: "POST" })).status).toBe(204);
+    expect(await events()).toEqual(["play"]);
+    const expire = () => request("/admin/videos/" + id + "/expire", { headers, method: "POST" });
+    expect((await expire()).headers.get("location")).toBe("/admin/videos");
+    expect((await request(path)).status).toBe(404);
+    expect((await range("bytes=0-1")).status).toBe(404);
+    expect((await request(path + "/play", { method: "POST" })).status).toBe(404);
+    await expire();
+    expect((await request(path)).status).toBe(200);
+    expect(await (await request("/f/" + slug)).text()).toBe(content);
+  });
+});

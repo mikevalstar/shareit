@@ -17,7 +17,7 @@ All parameters are optional. Use the fewest filters needed.
   descriptions, active tags, link destinations and page titles, file MIME types and snippet
   languages. Quote a phrase to keep it together. Public share URLs work even with query strings or fragments.
   There is no search inside files, plans or code. Inbox and individual photos are excluded.
-- `type` accepts link, file, image (files with image MIME types), site, snippet, plan, poll or album.
+- `type` accepts link, file, image (files with image MIME types), video (MP4, MOV or WebM), site, snippet, plan, poll or album.
 - `tag` matches a whole tag. Use `after` (inclusive) and `before` (exclusive) with UTC dates
   in YYYY-MM-DD format. Dates use creation time except for plans, which use last update time.
 - Filters can also go inside `q`, e.g. `type:snippet python tag:"field notes" after:2026-01-01`.
@@ -26,8 +26,8 @@ All parameters are optional. Use the fewest filters needed.
   Titles and slugs rank by exact match, prefix, then phrase. Weighted metadata matches follow.
   Newer shares win ties.
 
-Each result gives `type`, `slug`, `title`, `url`, `tags`, `date` and `expired`. Images use
-type `file`. Check expiry before sharing a URL. If several results fit, ask which one to
+Each result gives `type`, `slug`, `title`, `url`, `tags`, `date` and `expired`. Images and videos use
+type `file`. For videos, share `playerUrl` to open the player. The original remains at `url`. Check expiry before sharing a URL. If several results fit, ask which one to
 use before changing anything. Only share the public URL.
 
 ## Follow up by type
