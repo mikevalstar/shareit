@@ -17,17 +17,23 @@ export const VideoPage: FC<{ video: Video; poster: boolean }> = ({ video, poster
   >
     <link rel="stylesheet" href={`/player/video-js.min.css?v=${version}`} />
     <article class="mx-auto max-w-5xl">
-      <div class="aspect-video max-h-[72svh] w-full overflow-hidden rounded-2xl bg-black shadow-paper">
-        <video
-          id="player"
-          class="video-js vjs-big-play-centered vjs-fill"
-          controls
-          playsinline
-          poster={poster ? `/v/${video.slug}/poster.jpg` : undefined}
-          preload="metadata"
-          src={`/v/${video.slug}/media`}
-          aria-label={video.filename}
-        />
+      <div
+        id="video-frame"
+        class="relative aspect-video max-h-[72svh] w-full overflow-hidden rounded-2xl bg-black shadow-paper"
+      >
+        {/* WebKit can resolve vjs-fill against the viewport in an aspect-ratio box. */}
+        <div class="absolute inset-0">
+          <video
+            id="player"
+            class="video-js vjs-big-play-centered vjs-fill"
+            controls
+            playsinline
+            poster={poster ? `/v/${video.slug}/poster.jpg` : undefined}
+            preload="metadata"
+            src={`/v/${video.slug}/media`}
+            aria-label={video.filename}
+          />
+        </div>
       </div>
       <div class="mt-6 flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-display text-2xl sm:text-3xl">{video.filename}</h1>
@@ -45,7 +51,7 @@ export const VideoPage: FC<{ video: Video; poster: boolean }> = ({ video, poster
       const fit = () => {
         const width = player.videoWidth(), height = player.videoHeight();
         if (!width || !height) return;
-        const frame = player.el().parentElement;
+        const frame = document.getElementById("video-frame");
         frame.style.aspectRatio = width + "/" + height;
         frame.closest("article").style.width = "min(100%, max(24rem, " + (72 * width / height) + "svh))";
       };
