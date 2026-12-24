@@ -1,11 +1,10 @@
 import { InboxFileDialog } from "@/components/inbox-file-dialog";
 import { ItemTagsDialog } from "@/components/item-tags";
 import type { FC, PropsWithChildren } from "hono/jsx";
-import { LogOut, Settings, Tags } from "lucide-static";
+import { LogOut, Settings } from "lucide-static";
 import { Brand } from "@/components/brand-mark";
 import {
   CodeIcon,
-  DashboardIcon,
   FileIcon,
   FileTextIcon,
   GlobeIcon,
@@ -37,7 +36,6 @@ export type NavKey =
 type NavItem = { key: NavKey; label: string; href: string; icon: FC<{ size?: number }> };
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "dashboard", label: "Dashboard", href: "/admin", icon: DashboardIcon },
   { key: "links", label: "Links", href: "/admin/links", icon: LinkIcon },
   { key: "files", label: "Files", href: "/admin/files", icon: FileIcon },
   { key: "sites", label: "Sites", href: "/admin/sites", icon: GlobeIcon },
@@ -45,7 +43,6 @@ const NAV_ITEMS: NavItem[] = [
   { key: "plans", label: "Plans", href: "/admin/plans", icon: FileTextIcon },
   { key: "polls", label: "Polls", href: "/admin/polls", icon: VoteIcon },
   { key: "albums", label: "Albums", href: "/admin/albums", icon: ImagesIcon },
-  { key: "tags", label: "Tags", href: "/admin/tags", icon: () => <Icon svg={Tags} /> },
   { key: "inbox", label: "Inbox", href: "/admin/inbox", icon: InboxIcon },
 ];
 
@@ -54,7 +51,7 @@ const SettingsLink: FC<{ active?: NavKey; mobile?: boolean }> = ({ active, mobil
     href="/admin/settings"
     title="Settings"
     aria-label="Settings"
-    aria-current={active === "settings" ? "page" : undefined}
+    aria-current={active === "settings" ? "page" : active === "tags" ? "location" : undefined}
     class={`flex items-center gap-3 text-sm font-medium hover:bg-muted-bg hover:text-text aria-[current]:bg-primary-light aria-[current]:text-primary ${mobile ? "rounded-xl px-4 py-3" : "rounded-lg p-2 text-text-muted"}`}
   >
     <Icon svg={Settings} />

@@ -1,9 +1,11 @@
 import type { FC } from "hono/jsx";
+import { Tags } from "lucide-static";
 import { Button } from "@/components/button";
 import { ClipboardScript } from "@/components/clipboard-script";
 import { IconButton } from "@/components/icon-button";
-import { CopyIcon, EyeIcon, EyeOffIcon, RotateIcon } from "@/components/icons";
+import { CopyIcon, EyeIcon, EyeOffIcon, Icon, RotateIcon } from "@/components/icons";
 import { Input } from "@/components/input";
+import { LinkButton } from "@/components/link-button";
 import { PageHero } from "@/components/page-hero";
 import { CreateBar } from "@/components/share-list";
 import { pushKeys } from "@/lib/inbox-push";
@@ -29,7 +31,14 @@ export const Settings: FC<{
   queue: { pending: number; failed: number };
 }> = async ({ shareKey, queue }) => (
   <Layout title="Settings" authed active="settings">
-    <PageHero title="Settings" />
+    <PageHero
+      title="Settings"
+      cta={
+        <LinkButton href="/admin/tags" variant="ghost">
+          <Icon svg={Tags} /> Manage tags
+        </LinkButton>
+      }
+    />
     <CreateBar>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>

@@ -17,7 +17,6 @@ import {
   Image as LImage,
   Images as LImages,
   Inbox as LInbox,
-  LayoutDashboard as LLayoutDashboard,
   Link as LLink,
   Lock as LLock,
   MapPin as LMapPin,
@@ -65,9 +64,6 @@ export const XIcon: FC<{ size?: number; class?: string }> = ({ size, class: cls2
 );
 export const MenuIcon: FC<{ size?: number; class?: string }> = ({ size, class: cls2 }) => (
   <Icon svg={LMenu} size={size} class={cls2} />
-);
-export const DashboardIcon: FC<{ size?: number }> = ({ size }) => (
-  <Icon svg={LLayoutDashboard} size={size} />
 );
 export const FileTextIcon: FC<{ size?: number }> = ({ size }) => (
   <Icon svg={LFileText} size={size} />
