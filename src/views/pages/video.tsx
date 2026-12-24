@@ -1,4 +1,5 @@
 import type { FC } from "hono/jsx";
+import { version } from "video.js/package.json";
 import type { schema } from "@/db";
 import { fullUrl } from "@/lib/config";
 import { formatSize } from "@/lib/format";
@@ -12,7 +13,7 @@ export const VideoPage: FC<{ video: typeof schema.files.$inferSelect }> = ({ vid
       url: fullUrl("video", video.slug),
     }}
   >
-    <link rel="stylesheet" href="/player/video-js.min.css" />
+    <link rel="stylesheet" href={`/player/video-js.min.css?v=${version}`} />
     <article class="mx-auto max-w-5xl">
       <div class="aspect-video max-h-[72svh] w-full overflow-hidden rounded-2xl bg-black shadow-paper">
         <video
@@ -33,7 +34,7 @@ export const VideoPage: FC<{ video: typeof schema.files.$inferSelect }> = ({ vid
         This browser couldn’t play the original video. Try another browser or device.
       </p>
     </article>
-    <script src="/player/alt/video.core.min.js"></script>
+    <script src={`/player/alt/video.core.min.js?v=${version}`}></script>
     <script
       dangerouslySetInnerHTML={{
         __html: `

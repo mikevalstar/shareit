@@ -2353,7 +2353,8 @@ describe("video shares", () => {
     );
     expect(await (await request("/admin?q=" + slug, { headers })).text()).toContain(SITE + path);
     const page = await (await request(path)).text();
-    expect(page).toContain("video.core.min.js");
+    expect(page).toContain("video.core.min.js?v=");
+    expect(page).toContain("video-js.min.css?v=");
     expect(page).not.toContain("&lt;test&gt;");
     expect(page).not.toContain("<test>");
     const search = await call("GET", "/api/search?type=video&q=" + encodeURIComponent(SITE + path));
