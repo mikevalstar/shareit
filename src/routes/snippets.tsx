@@ -1,3 +1,4 @@
+import { warmThumbnail } from "@/lib/thumbnail-cache";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
@@ -52,6 +53,7 @@ async function saveSnippet(input: SnippetInput, id = newId()) {
         .values(files.map((f, position) => ({ id: newId(), snippetId: id, ...f, position })))
         .run();
   });
+  warmThumbnail("snippet", id);
   return id;
 }
 

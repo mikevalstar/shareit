@@ -36,6 +36,7 @@ import {
 } from "@/lib/plan-password";
 import { planStream, revokeStreams } from "@/lib/plan-stream";
 import { hasShareKey } from "@/lib/share-key";
+import { clearThumbnail, warmThumbnail } from "@/lib/thumbnail-cache";
 import { trustedClient, track } from "@/lib/track";
 import { type PlanRow, Plans } from "@/views/pages";
 import { PlanData, PlanGate } from "@/views/pages/plans";
@@ -248,6 +249,7 @@ planApi.post("/plans", async (c) => {
     })
     .run();
 
+  warmThumbnail("plan", id);
   if (body.options.tags) await assign("plans", id, body.options.tags, "agent");
   await uploadTags(c, "plans", id);
   const url = fullUrl("plan", slug);
@@ -287,6 +289,7 @@ planApi.put("/plans/:filename", async (c) => {
     .where(eq(schema.plans.id, row.id))
     .run();
 
+  warmThumbnail("plan", row.id);
   return c.json({ slug, url: fullUrl("plan", slug), updated: true });
 });
 
@@ -322,8 +325,10 @@ planApi.patch("/plans/:filename", async (c) => {
         })
         .get();
   if (!result) return c.json({ error: "Plan not found" }, 404);
-  if (options.tags) await assign("plans", result.id, options.tags, "agent", true);
   if (accessChanged) revokeStreams(result.id);
+  if (passwordHash) await clearThumbnail("plan", result.id);
+  if (options.change) warmThumbnail("plan", result.id);
+  if (options.tags) await assign("plans", result.id, options.tags, "agent", true);
   c.header("Cache-Control", "no-store");
   return c.json({
     slug,
@@ -387,6 +392,8 @@ plansAdmin.post("/plans/:id/password", async (c) => {
     .get();
   if (!result) return c.notFound();
   revokeStreams(result.id);
+  if (passwordHash) await clearThumbnail("plan", result.id);
+  warmThumbnail("plan", result.id);
   return c.redirect("/admin/plans", 303);
 });
 
@@ -446,6 +453,7 @@ plansAdmin.post("/plans/:id/delete", async (c) => {
   });
   revokeStreams(id);
   cleanupPlanState(id);
+  await clearThumbnail("plan", id);
   await removeFile(row.storagePath);
   return c.redirect("/admin/plans");
 });

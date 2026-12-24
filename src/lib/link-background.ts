@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import { isExpired } from "./api-fields";
 import { linkPreview } from "./link-preview";
 import { suggestLink } from "./link-suggestions";
-import { previewImage, queueThumbnail } from "./link-thumbnail";
+import { queueThumbnail } from "./link-thumbnail";
 
 type Link = typeof schema.shortlinks.$inferSelect;
 type Field = "title" | "description";
@@ -67,7 +67,7 @@ export function finishLink(row: Link, fields: Set<Field>, needsPreview: boolean,
     }
     const saved = await current();
     if (!saved) return;
-    if (!(await previewImage(saved))) void queueThumbnail(saved);
+    void queueThumbnail(saved);
     if (!fields.size) return;
     const result = await (draft ??
       suggestLink(

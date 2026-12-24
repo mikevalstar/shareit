@@ -4,7 +4,26 @@ import { migrate } from "drizzle-orm/libsql/migrator";
 
 // The child process has a private database and a loopback S3 endpoint.
 assert(process.env.DB_PATH?.endsWith("/test.db") && !process.env.TURSO_DB_URL);
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("fixture") });
+const thumbs = new Map<string, Uint8Array>();
+let renders = 0;
+const server = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(req) {
+    const { pathname, searchParams } = new URL(req.url);
+    if (searchParams.has("list-type"))
+      return new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
+    if (!pathname.includes("/uploads/thumbnails/")) return new Response("fixture");
+    if (req.method === "PUT") {
+      renders++;
+      thumbs.set(pathname, await req.bytes());
+      return new Response(null, { headers: { ETag: '"fixture"' } });
+    }
+    return thumbs.has(pathname)
+      ? new Response(thumbs.get(pathname))
+      : new Response(null, { status: 404 });
+  },
+});
 try {
   Object.assign(process.env, {
     STORAGE_BACKEND: "r2",
@@ -39,6 +58,23 @@ try {
  INSERT INTO albums(id,slug,title) VALUES('lake','lake','Lake');
  INSERT INTO photos(id,album_id,filename,ext,mime,size,width,height,exif) VALUES('blue','lake','blue.png','png','image/png',12,2,2,'{}');
  `);
+  const preview = "/admin/thumbnails/file/small";
+  assert.equal((await request(preview)).status, 302);
+  assert.equal(renders, 0);
+  const adminPreview = async () => {
+    const res = await request(preview, { headers: { "X-API-Key": "owner" } });
+    assert.equal(res.status, 307);
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    const url = new URL(res.headers.get("location")!);
+    assert(url.searchParams.has("X-Amz-Signature"));
+    assert(thumbs.has(url.pathname));
+    return url.pathname;
+  };
+  const [first, second] = await Promise.all([adminPreview(), adminPreview()]);
+  assert.equal(first, second);
+  assert.equal(await adminPreview(), first);
+  assert.equal(renders, 1);
+  assert.equal((await request(preview)).status, 302);
   const image = await signed("/f/image");
   assert.equal(image.searchParams.get("X-Amz-Expires"), "300");
   assert.equal(image.searchParams.get("response-content-type"), "image/png");

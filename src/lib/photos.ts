@@ -1,3 +1,4 @@
+import { clearThumbnail, warmThumbnail } from "@/lib/thumbnail-cache";
 import { putFile, removeTree } from "@/lib/storage";
 
 import { extname, join } from "node:path";
@@ -117,7 +118,7 @@ export async function addPhoto(
     ]);
     const failed = writes.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
-    return await connection
+    const photo = await connection
       .insert(schema.photos)
       .values({
         id,
@@ -133,6 +134,8 @@ export async function addPhoto(
       })
       .returning()
       .get();
+    warmThumbnail("album", albumId);
+    return photo;
   } catch (error) {
     await removeTree(paths.dir);
     throw error;
@@ -264,6 +267,7 @@ export async function setOrder(albumId: string, ids: string[] | null): Promise<s
       .set({ position: null })
       .where(eq(schema.photos.albumId, albumId))
       .run();
+    warmThumbnail("album", albumId);
     return null;
   }
   const current = new Set((await loadPhotos(albumId)).map((p) => p.id));
@@ -279,17 +283,21 @@ export async function setOrder(albumId: string, ids: string[] | null): Promise<s
       await tx.update(schema.photos).set({ position }).where(eq(schema.photos.id, id)).run();
     }
   });
+  warmThumbnail("album", albumId);
   return null;
 }
 
 export async function deletePhoto(photo: Photo) {
   await db.delete(schema.photos).where(eq(schema.photos.id, photo.id)).run();
   await removeTree(photoPaths(photo).dir);
+  if ((await loadPhotos(photo.albumId, 1)).length) warmThumbnail("album", photo.albumId);
+  else await clearThumbnail("album", photo.albumId);
 }
 
 export async function deleteAlbum(album: Album) {
   await db.delete(schema.albums).where(eq(schema.albums.id, album.id)).run(); // photos cascade
   await removeTree(albumDir(album.id));
+  await clearThumbnail("album", album.id);
 }
 
 // ─── API shape ──────────────────────────────────────────────────────────────

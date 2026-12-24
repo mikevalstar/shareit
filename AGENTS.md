@@ -162,6 +162,14 @@ location is a point and only a guess. Countries light up as whole shapes. The pa
 JavaScript apart from zoom and hover details, which the lists repeat. Shapes come from
 [`public/world.svg`](public/world.svg), with no map library, tiles or outside requests.
 
+### Admin thumbnails
+
+`src/lib/thumbnail-cache.ts` stores one WebP per item revision, with separate render queues
+for HTML and media. Keep the revision tied to the visual inputs. Call `warmThumbnail` after
+writes and `clearThumbnail` on deletion. Shortlinks have their own capture queue and
+preserve explicit screenshots. Keep all access through authenticated admin routes and
+never log signed URLs.
+
 ### Polls
 
 A poll is `polls` + ordered `poll_options` (Markdown/HTML content, sanitized on render because the share

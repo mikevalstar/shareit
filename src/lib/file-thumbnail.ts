@@ -47,9 +47,12 @@ async function firstPage(path: string) {
   return sharp(stdout).resize(width, height, { position: "top" }).webp().toBuffer();
 }
 
-function fileCard(filename: string, size: number) {
+function fileLabel(filename: string) {
   const ext = extname(filename).slice(1).toUpperCase();
-  const label = /^[A-Z0-9]{1,8}$/.test(ext) ? ext : "FILE";
+  return /^[A-Z0-9]{1,8}$/.test(ext) ? ext : "FILE";
+}
+
+function fileCard(label: string, size: number) {
   const accent = /^(PDF|PPTX?|ODP)$/.test(label)
     ? "#be4159"
     : /^(ZIP|TAR|GZ|RAR|7Z)$/.test(label)
@@ -75,7 +78,7 @@ function fileCard(filename: string, size: number) {
   return sharp(Buffer.from(svg)).webp().toBuffer();
 }
 
-export async function fileThumbnail(kind: "file" | "inbox", id: string): Promise<Buffer | null> {
+export async function fileThumbnail(kind: "file" | "inbox", id: string) {
   const table = kind === "file" ? schema.files : schema.inbox;
   const row = await db
     .select({ filename: table.filename, storagePath: table.storagePath, size: table.size })
@@ -84,12 +87,24 @@ export async function fileThumbnail(kind: "file" | "inbox", id: string): Promise
     .get();
   if (!row) return null;
 
-  const path = row.storagePath;
-  if (row.size <= 32 * 1024 * 1024) {
-    try {
-      const header = Buffer.from(await storedFile(path).slice(0, 16).arrayBuffer());
-      if (isRaster(header)) {
-        return await sharp(Buffer.from(await storedFile(path).arrayBuffer()), {
+  // Uploads are immutable. Renaming only changes the fallback card if its label changes.
+  const { storagePath: path, size } = row;
+  const label = fileLabel(row.filename);
+  return {
+    revision: JSON.stringify([path, size, label]),
+    render: () => renderFile(path, label, size),
+  };
+}
+
+async function renderFile(path: string, label: string, size: number) {
+  if (size <= 32 * 1024 * 1024) {
+    // Let transient object read failures propagate rather than persisting a fallback.
+    const file = storedFile(path);
+    const header = Buffer.from(await file.slice(0, 16).arrayBuffer());
+    if (isRaster(header)) {
+      const bytes = Buffer.from(await file.arrayBuffer());
+      try {
+        return await sharp(bytes, {
           limitInputPixels: 48_000_000,
         })
           .rotate()
@@ -97,14 +112,13 @@ export async function fileThumbnail(kind: "file" | "inbox", id: string): Promise
           .timeout({ seconds: 4 })
           .webp()
           .toBuffer();
+      } catch {
+        // Corrupt or unusually expensive images still get a type card.
       }
-      if (header.toString("latin1").startsWith("%PDF-")) {
-        const page = await localCopy(path, firstPage);
-        if (page) return page;
-      }
-    } catch {
-      // Corrupt, encrypted, or unusually expensive files still get a type card.
+    } else if (header.toString("latin1").startsWith("%PDF-")) {
+      const page = await localCopy(path, (input) => firstPage(input).catch(() => null));
+      if (page) return page;
     }
   }
-  return fileCard(row.filename, row.size);
+  return fileCard(label, size);
 }

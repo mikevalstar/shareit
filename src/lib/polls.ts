@@ -1,3 +1,4 @@
+import { warmThumbnail } from "@/lib/thumbnail-cache";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { newId } from "./ids";
@@ -131,5 +132,6 @@ export async function savePoll(
       }
     }
   });
+  warmThumbnail("poll", pollId);
   return { id: pollId };
 }

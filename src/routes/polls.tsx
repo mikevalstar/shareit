@@ -1,3 +1,4 @@
+import { warmThumbnail } from "@/lib/thumbnail-cache";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -417,6 +418,7 @@ pollPublic.post("/poll/:slug", async (c) => {
         .run();
   });
 
+  warmThumbnail("poll", poll.id);
   writeVoterCookie(c, voterId);
   await track(c, "poll", poll.id, "vote");
   return c.redirect(`/poll/${poll.slug}?voted=1`, 303);

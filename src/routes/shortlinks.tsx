@@ -9,7 +9,9 @@ import { apiExpiresAt, apiSlug, freeSlug, httpUrl, isExpired } from "@/lib/api-f
 import { requireAuth } from "@/lib/auth";
 import { fullUrl, siteUrl } from "@/lib/config";
 import { newId, newSlug } from "@/lib/ids";
-import { previewImage, queueThumbnail, savedThumbnail } from "@/lib/link-thumbnail";
+import { previewImage, queueThumbnail, savedThumbnailPath } from "@/lib/link-thumbnail";
+import { directDownload } from "@/lib/download";
+import { storedBody } from "@/lib/storage";
 import { linkContext, suggestLink } from "@/lib/link-suggestions";
 import { buildPageMeta, readPageQuery } from "@/lib/pagination";
 import { readJson } from "@/lib/read-json";
@@ -149,7 +151,7 @@ shortlinksAdmin.post("/links", async (c) => {
       form.needsPreview === "1",
       typeof form.draftToken === "string" ? form.draftToken : undefined,
     );
-  } else if (!(await previewImage(row))) void queueThumbnail(row);
+  } else void queueThumbnail(row);
   return c.redirect("/admin/links");
 });
 
@@ -204,18 +206,22 @@ shortlinksAdmin.post("/links/:id/thumbnail", async (c) => {
   if (c.req.header("X-Requested-With") !== "Shareit") return c.text("Invalid request", 400);
   const row = await linkById(c.req.param("id"));
   if (!row) return c.notFound();
-  if (!(await queueThumbnail(row))) return c.json({ error: "Could not capture this page." }, 502);
+  if (!(await queueThumbnail(row, { refresh: true })))
+    return c.json({ error: "Could not capture this page." }, 502);
   return c.json({ ok: true });
 });
 
 shortlinksAdmin.get("/links/:id/thumbnail", async (c) => {
   const row = await linkById(c.req.param("id"));
   if (!row) return c.notFound();
-  const file = await savedThumbnail(row);
-  if (!(await file.exists())) return c.notFound();
-  return new Response(file.stream(), {
-    headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store" },
-  });
+  const path = await savedThumbnailPath(row);
+  if (!path) return c.notFound();
+  return (
+    directDownload(c.req.method, path, row.expiresAt, "image/webp") ??
+    new Response(storedBody(path), {
+      headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store" },
+    })
+  );
 });
 
 shortlinksAdmin.post("/links/:id/expire", async (c) => {
@@ -318,7 +324,7 @@ linkApi.post("/links", async (c) => {
     })
     .returning()
     .get();
-  if (!(await previewImage(row))) void queueThumbnail(row);
+  void queueThumbnail(row);
   await uploadTags(c, "links", row.id);
   return c.json(linkJson(row), 201);
 });

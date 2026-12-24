@@ -1645,6 +1645,60 @@ describe("admin thumbnails", () => {
       }),
     );
 
+  test("simultaneous requests share one render, unchanged versions persist, and stale renders are dropped", async () => {
+    const { cachedThumbnail, clearThumbnail } = await import("@/lib/thumbnail-cache");
+    const id = "cache-test";
+    let revision = "initial",
+      renders = 0;
+    const load = async () => ({
+      revision,
+      render: async () => {
+        renders++;
+        if (revision === "failure") throw Error("renderer unavailable");
+        if (revision === "stale") revision = "replacement";
+        return Buffer.from("rendered");
+      },
+    });
+    const get = () => cachedThumbnail("file", id, load);
+    const [path, ...others] = await Promise.all(Array.from({ length: 8 }, get));
+    expect(path).toBeTruthy();
+    expect(others.every((other) => other === path)).toBe(true);
+    expect(await get()).toBe(path!);
+    expect(renders).toBe(1);
+    revision = "failure";
+    await expect(get()).rejects.toThrow("renderer unavailable");
+    revision = "stale";
+    expect(await get()).toBeNull();
+    const next = await get();
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(path);
+    expect(await Bun.file(path!).exists()).toBe(false);
+    expect(renders).toBe(4);
+    await clearThumbnail("file", id);
+    expect(await Bun.file(next!).exists()).toBe(false);
+  });
+
+  test("plan revisions distinguish same-size edits and a lock never needs the HTML", async () => {
+    const { htmlThumbnail } = await import("@/lib/html-thumbnail");
+    const id = "plan-revision";
+    const path = join(dir, "revision.html");
+    await Bun.write(path, "abc");
+    await db.$client.execute({
+      sql: "INSERT INTO plans (id,slug,title,size,storage_path) VALUES (?,?,?,?,?)",
+      args: [id, id, "Revision", 3, path],
+    });
+    const first = await htmlThumbnail("plan", id);
+    expect(first).toBeTruthy();
+    await Bun.write(path, "def");
+    expect((await htmlThumbnail("plan", id))?.revision).not.toBe(first!.revision);
+    await db.$client.execute({
+      sql: "UPDATE plans SET password_hash='locked' WHERE id=?",
+      args: [id],
+    });
+    await rm(path);
+    expect((await htmlThumbnail("plan", id))?.revision).toBe("protected");
+  });
+
   test("previews require admin access and leave inbox items unread", async () => {
     const { schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");

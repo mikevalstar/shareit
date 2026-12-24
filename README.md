@@ -148,10 +148,14 @@ If inference fails or the server restarts mid-job, use Generate to retry. Upload
 
 ### Link thumbnails
 
-New links created in the admin form or API keep supplied images and YouTube
-thumbnails. Otherwise Shareit queues a screenshot after saving. This visits the
-destination and may consume a single-use URL. Set `LINK_SCREENSHOTS=off` to
-disable capture. Active links have a capture button in the Edit link dialog. A successful capture takes precedence in that list only.
+Shareit saves a private WebP copy of supplied preview images and YouTube thumbnails.
+The remote image remains a fallback while the copy is pending or unavailable.
+Without an image, creating a link queues a screenshot. This visits the destination
+and may consume a single-use URL. Dashboard reads can populate missing image copies
+but never trigger a visit to the destination to take a screenshot. Set
+`LINK_SCREENSHOTS=off` to disable both background fetches and manual capture.
+Use the capture button in the Edit link dialog to explicitly refresh a screenshot.
+A saved screenshot takes precedence over a supplied image.
 
 Install Google Chrome on the server with its sandbox enabled. Playwright renders
 public HTTP(S) HTML using static images, styles and fonts. JavaScript, credentials,
@@ -162,7 +166,17 @@ under `UPLOAD_DIR/link-thumbnails`.
 
 ### Admin thumbnails
 
-The Dashboard and admin lists load private previews on demand. Sites and plans use
+The dashboard and admin lists share one private 384×216 WebP per item revision.
+R2 deployments queue previews after changes. Existing items and interrupted jobs
+are filled on first access. Concurrent requests share the same render. Authenticated
+requests redirect to a five-minute signed R2 URL. Disk deployments generate on
+first use and serve the saved file through Shareit. Both store previews under
+`UPLOAD_DIR/thumbnails` and replace superseded versions.
+
+A plan uses its R2 ETag, a site its deployment ID, and an album its first three
+ordered photos. File and inbox previews use the immutable upload and card label.
+Snippet and poll cards track their visible content, including vote percentages.
+An unchanged preview survives server restarts. Sites and plans use
 sandboxed Google Chrome with JavaScript and network access disabled. Pages that
 depend on scripts or external assets may appear incomplete. Password-protected
 plans show a lock. Previewing an Inbox item leaves it unread.

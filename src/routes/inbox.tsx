@@ -1,3 +1,4 @@
+import { clearThumbnail, warmThumbnail } from "@/lib/thumbnail-cache";
 import { putFile, removeFile, storedFile } from "@/lib/storage";
 
 import { extname, join } from "node:path";
@@ -79,6 +80,7 @@ inboxPublic.post("/inbox", async (c) => {
     })
     .run();
 
+  warmThumbnail("inbox", id);
   void notifyInbox().catch(() => console.warn("Unable to send inbox notifications"));
   return c.redirect("/inbox?ok=1");
 });
@@ -185,5 +187,6 @@ inboxAdmin.post("/inbox/:id/delete", async (c) => {
   if (!row) return c.notFound();
   await removeFile(row.storagePath);
   await db.delete(schema.inbox).where(eq(schema.inbox.id, id)).run();
+  await clearThumbnail("inbox", id);
   return c.redirect("/admin/inbox");
 });

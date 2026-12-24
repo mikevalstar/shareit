@@ -1,3 +1,5 @@
+import { directDownload } from "@/lib/download";
+import { storedFile } from "@/lib/storage";
 import { searchShares, shareKinds } from "@/lib/search";
 import { and, count, gte, inArray, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -42,12 +44,15 @@ admin.get("/thumbnails/:kind/:id", async (c) => {
   c.header("Cache-Control", "private, no-store");
   c.header("Cross-Origin-Resource-Policy", "same-origin");
   try {
-    const image = await shareThumbnail(kind, id, c.req.raw.signal);
-    if (!image) return c.notFound();
-    return c.body(new Uint8Array(image), 200, {
-      "Content-Type": "image/webp",
-      "X-Content-Type-Options": "nosniff",
-    });
+    const path = await shareThumbnail(kind, id);
+    if (!path) return c.notFound();
+    return (
+      directDownload(c.req.method, path, null, "image/webp") ??
+      c.body(storedFile(path).stream(), 200, {
+        "Content-Type": "image/webp",
+        "X-Content-Type-Options": "nosniff",
+      })
+    );
   } catch {
     return c.notFound();
   }

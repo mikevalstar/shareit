@@ -1,3 +1,4 @@
+import { warmThumbnail } from "@/lib/thumbnail-cache";
 import { directDownload, directFileDisposition, disposition } from "@/lib/download";
 import { putFile, removeFile, storedFile, storedBody } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
@@ -72,6 +73,7 @@ async function storeFile(
       .onConflictDoNothing({ target: schema.files.slug })
       .returning()
       .get();
+    if (saved) warmThumbnail("file", saved.id);
     if (saved && !saved.description && canDescribe(saved)) enqueueDescription(saved);
     return saved;
   } finally {
@@ -324,5 +326,6 @@ fileApi.patch("/files/:slug", async (c) => {
     .where(eq(schema.files.id, row.id))
     .returning()
     .get();
+  if (updated.filename !== row.filename) warmThumbnail("file", updated.id);
   return c.json(fileJson(updated));
 });

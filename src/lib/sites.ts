@@ -1,3 +1,4 @@
+import { clearThumbnail, warmThumbnail } from "@/lib/thumbnail-cache";
 import { diskFiles, putFile, r2, removeTree } from "@/lib/storage";
 import { mkdir, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -107,6 +108,7 @@ async function publish(
     }
     const filename = file.name.split(/[/\\]/).pop()?.slice(0, 200) || "site.zip";
     saved = await commit(directory, { filename, ...info });
+    if (saved) warmThumbnail("site", saved.id);
     return saved;
   } finally {
     if (!saved) await removeTree(root);
@@ -165,6 +167,7 @@ export async function removeSite(id: string) {
     .returning()
     .get();
   if (!row) return;
+  await clearThumbnail("site", id);
   await removeTree(siteDir(row.deploymentId ?? id));
   await db.delete(schema.sites).where(eq(schema.sites.id, id)).run();
 }

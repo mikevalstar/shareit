@@ -1,4 +1,5 @@
-import { storedFile } from "@/lib/storage";
+import { objectKey, r2, storedFile } from "@/lib/storage";
+import type { Thumbnail } from "@/lib/thumbnail-cache";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
@@ -7,7 +8,6 @@ import { isExpired } from "./api-fields";
 import { siteDir, validSitePath } from "./sites";
 
 const origin = "https://preview.invalid";
-const cache = new Map<string, { revision: string; image: Buffer }>();
 
 const lock = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="384" height="216">
   <rect width="384" height="216" fill="#e3f4f1"/>
@@ -80,51 +80,42 @@ async function render(html: Buffer, root?: string) {
   }
 }
 
-async function siteRoot(id: string) {
-  const row = await db.select().from(schema.sites).where(eq(schema.sites.id, id)).get();
-  return row && !isExpired(row.expiresAt) ? siteDir(row.deploymentId ?? row.id) : null;
-}
-
-function plan(id: string) {
-  return db.select().from(schema.plans).where(eq(schema.plans.id, id)).get();
-}
-
-export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<Buffer | null> {
-  const key = kind + ":" + id;
-  const previous = cache.get(key);
-  let root: string | undefined;
-  let html: Buffer;
-  let revision: string;
+export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<Thumbnail | null> {
   if (kind === "site") {
-    const dir = await siteRoot(id);
-    if (!dir) return null;
-    if (previous?.revision === dir) return previous.image;
-    revision = root = dir;
-    const index = storedFile(join(root, "index.html"));
-    if ((await index.stat()).size > 8 * 1024 * 1024) return null;
-    html = Buffer.from(await index.arrayBuffer());
-  } else {
-    const row = await plan(id);
-    if (!row) return null;
-    if (row.passwordHash) {
-      cache.delete(key);
-      return sharp(lock).webp().toBuffer();
-    }
-    html = Buffer.from(await storedFile(row.storagePath).arrayBuffer());
-    const current = await plan(id);
-    if (!current || current.passwordHash) return null;
-    // SQLite timestamps are only accurate to a second. A fast second PUT must invalidate.
-    revision = new Bun.CryptoHasher("sha256").update(html).digest("hex");
-    if (previous?.revision === revision) return previous.image;
+    const row = await db.select().from(schema.sites).where(eq(schema.sites.id, id)).get();
+    if (!row || isExpired(row.expiresAt)) return null;
+    const revision = row.deploymentId ?? row.id;
+    return {
+      revision,
+      async render() {
+        const root = siteDir(revision);
+        const index = storedFile(join(root, "index.html"));
+        if ((await index.stat()).size > 8 * 1024 * 1024) return null;
+        return render(Buffer.from(await index.arrayBuffer()), root);
+      },
+    };
   }
-  const image = await render(html, root);
-  if (kind === "site") {
-    if ((await siteRoot(id)) !== root) return null;
-  } else {
-    const latest = await plan(id);
-    if (!latest || latest.passwordHash) return null;
+
+  const row = await db.select().from(schema.plans).where(eq(schema.plans.id, id)).get();
+  if (!row) return null;
+  if (row.passwordHash) {
+    return { revision: "protected", render: () => sharp(lock).webp().toBuffer() };
   }
-  if (cache.size >= 128) cache.delete(cache.keys().next().value!);
-  cache.set(key, { revision, image });
-  return image;
+
+  // PUT replaces the same path. Even equal-size edits within a second must invalidate
+  // the screenshot. R2 provides the object revision via HEAD without fetching the HTML.
+  if (r2) {
+    const file = r2.file(objectKey(row.storagePath));
+    const { etag } = await file.stat();
+    if (!etag) return null;
+    return {
+      revision: etag,
+      render: async () => render(Buffer.from(await file.arrayBuffer())),
+    };
+  }
+  const html = Buffer.from(await storedFile(row.storagePath).arrayBuffer());
+  return {
+    revision: new Bun.CryptoHasher("sha256").update(html).digest("hex"),
+    render: () => render(html),
+  };
 }

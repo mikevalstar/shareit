@@ -6,7 +6,9 @@ A short link at `{{SITE_URL}}/<slug>` redirects to its target; share that URL. E
 counted. JSON in, JSON out.
 
 On creation without an image, Shareit may visit the destination to capture a private admin
-thumbnail. Avoid submitting single-use URLs without a preview image.
+thumbnail. Avoid submitting single-use URLs without a preview image. Shareit may
+fetch a supplied image or YouTube thumbnail to save a private WebP copy. Use an
+image URL that is safe to fetch, separate from the destination.
 
 Fields:
 

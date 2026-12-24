@@ -4,7 +4,6 @@ import { bundledLanguages, type BundledLanguage, codeToTokens } from "shiki";
 import { db, schema } from "@/db";
 import { escapeHtml } from "./format";
 import { plainText } from "./markdown";
-import { loadOptions, loadTally } from "./polls";
 
 function text(value: string, limit: number) {
   const chars = Array.from(value.replace(/\p{Cc}/gu, " "));
@@ -13,20 +12,31 @@ function text(value: string, limit: number) {
   );
 }
 
-async function pollCard(id: string) {
-  const poll = await db
-    .select({ title: schema.polls.title })
-    .from(schema.polls)
-    .where(eq(schema.polls.id, id))
-    .get();
-  if (!poll) return null;
-  const { counts, voters } = await loadTally(id);
-  const top = (await loadOptions(id))
-    .map((o) => ({ content: o.content, votes: counts.get(o.id) ?? 0 }))
-    .sort((a, b) => b.votes - a.votes)
-    .slice(0, 3);
-  const bars = top.map(({ content, votes }, i) => {
-    const pct = voters ? Math.round((100 * votes) / voters) : 0;
+async function pollThumbnail(id: string) {
+  // Read title, rankings and distinct voter count from the same snapshot.
+  const rows = await db.all<{ title: string; content: string; votes: number; voters: number }>(sql`
+    SELECT p.title, o.content, count(v.voter_id) AS votes,
+      (SELECT count(DISTINCT voter_id) FROM poll_votes WHERE poll_id = ${id}) AS voters
+    FROM polls p JOIN poll_options o ON o.poll_id = p.id
+    LEFT JOIN poll_votes v ON v.option_id = o.id
+    WHERE p.id = ${id}
+    GROUP BY o.id, o.position, o.content, p.title
+    ORDER BY votes DESC, o.position ASC
+    LIMIT 3`);
+  if (!rows.length) return null;
+  const title = text(rows[0]!.title, 22);
+  const top = rows.map(({ content, votes, voters }) => ({
+    content,
+    pct: voters ? Math.round((100 * votes) / voters) : 0,
+  }));
+  return {
+    revision: JSON.stringify([title, top]),
+    render: () => renderCard(pollCard(title, top)),
+  };
+}
+
+function pollCard(title: string, top: { content: string; pct: number }[]) {
+  const bars = top.map(({ content, pct }, i) => {
     const color = ["#2563eb", "#078579", "#9c55c1"][i];
     return `<g transform="translate(18 ${61 + i * 49})">
       <svg width="270" height="31"><text y="22" font-size="23">${text(plainText(content) || "—", 20)}</text></svg>
@@ -37,11 +47,11 @@ async function pollCard(id: string) {
   });
   return `<rect width="384" height="216" fill="#f3f6ff"/>
     <rect width="384" height="52" fill="#203969"/>
-    <text x="17" y="35" font-weight="bold" font-size="25" fill="white">${text(poll.title, 22)}</text>
+    <text x="17" y="35" font-weight="bold" font-size="25" fill="white">${title}</text>
     ${bars.join("")}`;
 }
 
-async function snippetCard(id: string) {
+async function snippetThumbnail(id: string) {
   const f = schema.snippetFiles;
   const file = await db
     .select({
@@ -66,6 +76,13 @@ async function snippetCard(id: string) {
       return chars.length > 25 ? chars.slice(0, 24).join("") + "…" : line;
     })
     .join("\n");
+  return {
+    revision: JSON.stringify([lang, code, file.count]),
+    render: async () => renderCard(await snippetCard(lang, code, file.count)),
+  };
+}
+
+async function snippetCard(lang: string, code: string, count: number) {
   const key = lang.toLowerCase();
   const { tokens } = await codeToTokens(code, {
     lang: Object.hasOwn(bundledLanguages, key) ? (key as BundledLanguage) : "text",
@@ -82,13 +99,15 @@ async function snippetCard(id: string) {
   return `<rect width="384" height="216" fill="#101827"/>
     <rect width="384" height="49" fill="#233150"/>
     <svg width="252" height="49"><text x="16" y="33" fill="#95e5e6" font-size="23" font-weight="bold">${text(lang.toUpperCase(), 14)}</text></svg>
-    <text x="367" y="32" fill="#d3dbed" text-anchor="end" font-size="20">${file.count} file${file.count === 1 ? "" : "s"}</text>
+    <text x="367" y="32" fill="#d3dbed" text-anchor="end" font-size="20">${count} file${count === 1 ? "" : "s"}</text>
     ${lines.join("")}`;
 }
 
-export async function textThumbnail(kind: "snippet" | "poll", id: string): Promise<Buffer | null> {
-  const card = kind === "poll" ? pollCard(id) : await snippetCard(id);
-  if (!card) return null;
+export function textThumbnail(kind: "snippet" | "poll", id: string) {
+  return kind === "poll" ? pollThumbnail(id) : snippetThumbnail(id);
+}
+
+function renderCard(card: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="384" height="216" font-family="sans-serif" fill="#172c52">${card}</svg>`;
   return sharp(Buffer.from(svg)).webp({ quality: 88 }).toBuffer();
 }

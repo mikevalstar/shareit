@@ -1,6 +1,5 @@
 import { r2, storedFile, putFile } from "@/lib/storage";
 import { resolve4 } from "node:dns/promises";
-
 import { mkdir, rename, rm } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -9,31 +8,42 @@ import { join } from "node:path";
 import ipaddr from "ipaddr.js";
 import sharp from "sharp";
 import { isExpired } from "./api-fields";
+import { isRaster } from "./file-thumbnail";
 import { youtubeId } from "./youtube";
 
 type Link = { id: string; target: string; image: string | null; expiresAt: Date | null };
 const directory = join(process.env.UPLOAD_DIR ?? "./uploads", "link-thumbnails");
 const jobs = new Map<string, Promise<boolean>>();
 let tail = Promise.resolve(false);
+const retryAfter = new Map<string, number>();
 
-export function thumbnailPath(link: Pick<Link, "id" | "target">) {
-  return join(
-    directory,
-    new Bun.CryptoHasher("sha256").update(link.id + "\n" + link.target).digest("hex") + ".webp",
-  );
+// Preserve existing capture keys. A supplied image has its own revision so
+// changing it cannot overwrite a screenshot explicitly taken by the owner.
+export function thumbnailPath(link: Pick<Link, "id" | "target">, image?: string | null) {
+  const source = image
+    ? JSON.stringify([link.id, link.target, image])
+    : link.id + "\n" + link.target;
+  return join(directory, new Bun.CryptoHasher("sha256").update(source).digest("hex") + ".webp");
+}
+
+function fallbackImage(link: Link) {
+  const id = youtubeId(new URL(link.target));
+  return link.image || (id ? "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" : null);
 }
 
 export async function previewImage(link: Link) {
-  const file = thumbnailPath(link);
-  if (
-    jobs.has(file) ||
-    (await storedFile(file)
-      .exists()
-      .catch(() => false))
-  )
-    return "/admin/links/" + link.id + "/thumbnail";
-  const id = youtubeId(new URL(link.target));
-  return link.image || (id ? "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" : null);
+  const url = "/admin/links/" + link.id + "/thumbnail";
+  if (jobs.has(thumbnailPath(link))) return url;
+  const image = fallbackImage(link);
+  try {
+    if (await savedThumbnailPath(link)) return url;
+    // Old links may predate preview storage. Never launch a screenshot on a
+    // dashboard read. Only copy the image URL and show the original meanwhile.
+    if (image) void queueThumbnail(link);
+  } catch {
+    // A temporary store error should not break the dashboard or trigger a recapture.
+  }
+  return image;
 }
 
 export function publicAddress(ip: string) {
@@ -48,12 +58,13 @@ export function publicAddress(ip: string) {
 
 // Chromium stays offline. Resolve and pin each GET (including redirects and assets)
 // to a public address without forwarding browser cookies or other request headers.
-function reader(signal: AbortSignal) {
+function reader(signal: AbortSignal, excluded?: string) {
   let requests = 64,
     remaining = 16 * 1024 * 1024;
   return async (url: URL) => {
     for (let hop = 0; hop < 5; hop++) {
       if (
+        (excluded && url.href.split("#")[0] === excluded) ||
         --requests < 0 ||
         remaining <= 0 ||
         url.port ||
@@ -159,15 +170,39 @@ export async function screenshot(target: string) {
   }
 }
 
-export function queueThumbnail(link: Link) {
-  const file = thumbnailPath(link);
+async function copyImage(image: string, target: string) {
+  // Ignore fragments, including in redirects. Supplying a preview must never
+  // cause the background worker to visit a single-use link destination.
+  const read = reader(AbortSignal.timeout(15000), new URL(target).href.split("#")[0]);
+  const { body } = await read(new URL(image));
+  if (!isRaster(body.subarray(0, 16))) throw new Error("Unsupported thumbnail format");
+  return sharp(body, { limitInputPixels: 16_000_000 })
+    .rotate()
+    .resize(384, 216, { fit: "cover" })
+    .timeout({ seconds: 4 })
+    .webp({ quality: 80 })
+    .toBuffer();
+}
+
+export function queueThumbnail(link: Link, { refresh = false } = {}) {
+  const image = refresh ? null : fallbackImage(link);
+  const file = thumbnailPath(link, image);
   const running = jobs.get(file);
   if (running) return running;
-  if (jobs.size >= 32 || isExpired(link.expiresAt) || process.env.LINK_SCREENSHOTS === "off")
+  if (
+    jobs.size >= 32 ||
+    isExpired(link.expiresAt) ||
+    process.env.LINK_SCREENSHOTS === "off" ||
+    (image && (retryAfter.get(file) ?? 0) > Date.now())
+  )
     return Promise.resolve(false);
   const job = tail.then(async () => {
     try {
-      const bytes = await screenshot(link.target);
+      // Check inside the shared job. Only an explicit refresh may revisit a
+      // captured destination, even after a restart or a slow storage lookup.
+      if (!refresh && (await storedFile(file).exists())) return true;
+      if (isExpired(link.expiresAt)) return false;
+      const bytes = image ? await copyImage(image, link.target) : await screenshot(link.target);
       if (r2) {
         await putFile(file, bytes);
         return true;
@@ -177,6 +212,10 @@ export function queueThumbnail(link: Link) {
       await rename(file + ".tmp", file);
       return true;
     } catch {
+      if (image) {
+        if (retryAfter.size >= 256) retryAfter.delete(retryAfter.keys().next().value!);
+        retryAfter.set(file, Date.now() + 10 * 60_000);
+      }
       if (!r2) await rm(file + ".tmp", { force: true }).catch(() => {});
       return false;
     } finally {
@@ -188,8 +227,12 @@ export function queueThumbnail(link: Link) {
   return job;
 }
 
-export async function savedThumbnail(link: Link) {
+export async function savedThumbnailPath(link: Link) {
   const file = thumbnailPath(link);
   await jobs.get(file);
-  return storedFile(file);
+  if (await storedFile(file).exists()) return file;
+  const image = fallbackImage(link);
+  if (!image) return null;
+  const copy = thumbnailPath(link, image);
+  return (await storedFile(copy).exists()) ? copy : null;
 }
