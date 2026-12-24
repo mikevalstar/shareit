@@ -1,3 +1,4 @@
+import { storedFile } from "@/lib/storage";
 import sharp from "sharp";
 import { fileThumbnail } from "./file-thumbnail";
 import { htmlThumbnail } from "./html-thumbnail";
@@ -14,7 +15,12 @@ async function albumThumbnail(id: string) {
       const top = index === 2 ? 110 : 0;
       const width = photos.length === 1 ? 384 : left ? 384 - left : split;
       const height = left && photos.length === 3 ? 106 : 216;
-      const input = await sharp(photoPaths(photo).thumb).resize(width, height).png().toBuffer();
+      const input = await sharp(
+        Buffer.from(await storedFile(photoPaths(photo).thumb).arrayBuffer()),
+      )
+        .resize(width, height)
+        .png()
+        .toBuffer();
       return { left, top, input };
     }),
   );

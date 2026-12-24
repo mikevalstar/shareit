@@ -1,6 +1,7 @@
+import { putFile, removeFile, storedFile } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
 import { assign, tagsForRows, tagName, tagList, uploadTags } from "@/lib/tags";
-import { mkdir, rm } from "node:fs/promises";
+
 import { join } from "node:path";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
@@ -209,12 +210,12 @@ planApi.get("/plans/:filename", async (c) => {
   const slug = slugFromFilename(c.req.param("filename"));
   if (!slug) return c.json({ error: "Invalid plan filename" }, 400);
   const row = await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
-  if (!row || !(await Bun.file(row.storagePath).exists()))
+  if (!row || !(await storedFile(row.storagePath).exists()))
     return c.json({ error: "Plan not found" }, 404);
   c.header("Content-Disposition", `attachment; filename="${slug}.html"`);
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Content-Type", "application/octet-stream");
-  return c.body(Bun.file(row.storagePath).stream());
+  return c.body(storedFile(row.storagePath).stream());
 });
 
 planApi.post("/plans", async (c) => {
@@ -231,8 +232,7 @@ planApi.post("/plans", async (c) => {
 
   const id = newId();
   const storagePath = join(PLAN_DIR, `${slug}.html`);
-  await mkdir(PLAN_DIR, { recursive: true });
-  await Bun.write(storagePath, body.bytes);
+  await putFile(storagePath, body.bytes);
   await db
     .insert(schema.plans)
     .values({
@@ -276,8 +276,7 @@ planApi.put("/plans/:filename", async (c) => {
   const body = await readPlanBody(c);
   if ("error" in body) return c.json({ error: body.error }, body.status);
 
-  await mkdir(PLAN_DIR, { recursive: true });
-  await Bun.write(row.storagePath, body.bytes);
+  await putFile(row.storagePath, body.bytes);
   await db
     .update(schema.plans)
     .set({
@@ -447,7 +446,7 @@ plansAdmin.post("/plans/:id/delete", async (c) => {
   });
   revokeStreams(id);
   cleanupPlanState(id);
-  await rm(row.storagePath, { force: true });
+  await removeFile(row.storagePath);
   return c.redirect("/admin/plans");
 });
 
@@ -499,7 +498,7 @@ planPublic.on(
     if (expiry === 0) {
       return c.html(<PlanGate path={path} />, 401);
     }
-    const file = Bun.file(row.storagePath);
+    const file = storedFile(row.storagePath);
     if (!(await file.exists())) return c.notFound();
 
     await track(c, "plan", row.id, "view");

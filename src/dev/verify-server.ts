@@ -15,6 +15,7 @@ const server = Bun.serve<unknown>({
 const origin = server.url.origin;
 process.env.PORT = String(server.port);
 process.env.PUBLIC_URL = origin;
+process.env.STORAGE_BACKEND = "disk";
 delete process.env.TURSO_DB_URL;
 delete process.env.TURSO_DB_TOKEN;
 const { db } = await import("@/db");

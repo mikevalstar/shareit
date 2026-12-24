@@ -1,3 +1,4 @@
+import { storedFile } from "@/lib/storage";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
@@ -61,10 +62,10 @@ async function render(html: Buffer, root?: string) {
           return await route.abort();
         const path = decodeURIComponent(url.pathname.slice(1));
         if (!validSitePath(path)) return await route.abort();
-        const asset = Bun.file(join(root, path));
-        if ((budget -= asset.size) < 0) return await route.abort();
+        const asset = storedFile(join(root, path));
+        if ((budget -= (await asset.stat()).size) < 0) return await route.abort();
         await route.fulfill({
-          contentType: asset.type,
+          contentType: Bun.file(path).type,
           body: Buffer.from(await asset.arrayBuffer()),
         });
       } catch {
@@ -99,8 +100,8 @@ export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<
     if (!dir) return null;
     if (previous?.revision === dir) return previous.image;
     revision = root = dir;
-    const index = Bun.file(join(root, "index.html"));
-    if (index.size > 8 * 1024 * 1024) return null;
+    const index = storedFile(join(root, "index.html"));
+    if ((await index.stat()).size > 8 * 1024 * 1024) return null;
     html = Buffer.from(await index.arrayBuffer());
   } else {
     const row = await plan(id);
@@ -109,7 +110,7 @@ export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<
       cache.delete(key);
       return sharp(lock).webp().toBuffer();
     }
-    html = Buffer.from(await Bun.file(row.storagePath).arrayBuffer());
+    html = Buffer.from(await storedFile(row.storagePath).arrayBuffer());
     const current = await plan(id);
     if (!current || current.passwordHash) return null;
     // SQLite timestamps are only accurate to a second. A fast second PUT must invalidate.

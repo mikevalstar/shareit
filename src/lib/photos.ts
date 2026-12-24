@@ -1,4 +1,5 @@
-import { mkdir, rm } from "node:fs/promises";
+import { putFile, removeTree } from "@/lib/storage";
+
 import { extname, join } from "node:path";
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import exifr from "exifr";
@@ -83,51 +84,59 @@ export async function addPhoto(
   const nameExt = extname(file.name).slice(1).toLowerCase();
   const ext = /^[a-z0-9]{1,5}$/.test(nameExt) ? nameExt : format.ext;
   const paths = photoPaths({ id, albumId, ext });
-  await mkdir(paths.dir, { recursive: true });
 
   const img = sharp(buf, { failOn: "error" }).rotate();
-  try {
-    await Promise.all([
-      img
-        .clone()
-        .resize({
-          width: DISPLAY_EDGE,
-          height: DISPLAY_EDGE,
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .jpeg({ quality: 85, progressive: true })
-        .toFile(paths.display),
-      img
-        .clone()
-        .resize({ ...THUMB_BOX, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 78 })
-        .toFile(paths.thumb),
-    ]);
-    await Bun.write(paths.original, buf);
-  } catch {
-    await rm(paths.dir, { recursive: true, force: true });
+  const [display, thumb] = await Promise.all([
+    img
+      .clone()
+      .resize({
+        width: DISPLAY_EDGE,
+        height: DISPLAY_EDGE,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .jpeg({ quality: 85, progressive: true })
+      .toBuffer(),
+    img
+      .clone()
+      .resize({ ...THUMB_BOX, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 78 })
+      .toBuffer(),
+  ]).catch(() => {
     throw new UnsupportedImage("Couldn't decode that image");
-  }
+  });
 
   const { exif, takenAt } = await readExif(buf);
   const size = meta.autoOrient ?? { width: meta.width ?? 0, height: meta.height ?? 0 };
-  return connection
-    .insert(schema.photos)
-    .values({
-      id,
-      albumId,
-      filename: file.name || `photo.${ext}`,
-      ext,
-      mime: format.mime,
-      size: buf.length,
-      width: size.width,
-      height: size.height,
-      takenAt,
-      exif,
-    })
-    .returning()
-    .get();
+  try {
+    // Finish all uploads before cleanup so a late write cannot recreate a deleted photo.
+    const writes = await Promise.allSettled([
+      putFile(paths.display, display),
+      putFile(paths.thumb, thumb),
+      putFile(paths.original, buf),
+    ]);
+    const failed = writes.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+    return await connection
+      .insert(schema.photos)
+      .values({
+        id,
+        albumId,
+        filename: file.name || `photo.${ext}`,
+        ext,
+        mime: format.mime,
+        size: buf.length,
+        width: size.width,
+        height: size.height,
+        takenAt,
+        exif,
+      })
+      .returning()
+      .get();
+  } catch (error) {
+    await removeTree(paths.dir);
+    throw error;
+  }
 }
 
 type RawExif = Record<string, unknown>;
@@ -275,12 +284,12 @@ export async function setOrder(albumId: string, ids: string[] | null): Promise<s
 
 export async function deletePhoto(photo: Photo) {
   await db.delete(schema.photos).where(eq(schema.photos.id, photo.id)).run();
-  await rm(photoPaths(photo).dir, { recursive: true, force: true });
+  await removeTree(photoPaths(photo).dir);
 }
 
 export async function deleteAlbum(album: Album) {
   await db.delete(schema.albums).where(eq(schema.albums.id, album.id)).run(); // photos cascade
-  await rm(albumDir(album.id), { recursive: true, force: true });
+  await removeTree(albumDir(album.id));
 }
 
 // ─── API shape ──────────────────────────────────────────────────────────────

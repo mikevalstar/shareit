@@ -96,23 +96,25 @@ shortlinksAdmin.get("/links", async (c) => {
   const ids = links.map((l) => l.id);
   const stats = await eventStatsForKind("shortlink", ids, now);
 
-  const rows: LinkRow[] = links.map((l) => {
-    const eventStats = stats.get(l.id);
-    return {
-      id: l.id,
-      slug: l.slug,
-      target: l.target,
-      title: l.title,
-      pageTitle: l.pageTitle,
-      description: l.description,
-      image: previewImage(l),
-      pending: pendingLink(l.id),
-      expiresAt: l.expiresAt,
-      createdAt: l.createdAt,
-      views: eventStats?.views ?? 0,
-      spark: eventStats?.spark ?? [],
-    };
-  });
+  const rows: LinkRow[] = await Promise.all(
+    links.map(async (l) => {
+      const eventStats = stats.get(l.id);
+      return {
+        id: l.id,
+        slug: l.slug,
+        target: l.target,
+        title: l.title,
+        pageTitle: l.pageTitle,
+        description: l.description,
+        image: await previewImage(l),
+        pending: pendingLink(l.id),
+        expiresAt: l.expiresAt,
+        createdAt: l.createdAt,
+        views: eventStats?.views ?? 0,
+        spark: eventStats?.spark ?? [],
+      };
+    }),
+  );
 
   const meta = buildPageMeta("/admin/links", pq, total, error);
   return c.html(<Links rows={rows} suggestedSlug={newSlug()} now={now} meta={meta} />);
@@ -147,7 +149,7 @@ shortlinksAdmin.post("/links", async (c) => {
       form.needsPreview === "1",
       typeof form.draftToken === "string" ? form.draftToken : undefined,
     );
-  } else if (!previewImage(row)) void queueThumbnail(row);
+  } else if (!(await previewImage(row))) void queueThumbnail(row);
   return c.redirect("/admin/links");
 });
 
@@ -160,14 +162,14 @@ const editFields = z.strictObject({
   description: z.string().trim().max(1000).optional(),
 });
 
-function details(row: Shortlink) {
+async function details(row: Shortlink) {
   return {
     id: row.id,
     target: row.target,
     title: row.title,
     pageTitle: row.pageTitle,
     description: row.description,
-    image: previewImage(row),
+    image: await previewImage(row),
     pending: pendingLink(row.id),
   };
 }
@@ -175,7 +177,7 @@ function details(row: Shortlink) {
 shortlinksAdmin.get("/links/:id/details", async (c) => {
   const row = await linkById(c.req.param("id"));
   c.header("Cache-Control", "no-store");
-  return row ? c.json(details(row)) : c.notFound();
+  return row ? c.json(await details(row)) : c.notFound();
 });
 
 shortlinksAdmin.patch("/links/:id/details", async (c) => {
@@ -184,7 +186,7 @@ shortlinksAdmin.patch("/links/:id/details", async (c) => {
   const row = await linkById(c.req.param("id"));
   if (!row) return c.notFound();
   const { title, description } = body.data;
-  if (title === undefined && description === undefined) return c.json(details(row));
+  if (title === undefined && description === undefined) return c.json(await details(row));
   protectEdits(row.id, body.data);
   const updated = await db
     .update(schema.shortlinks)
@@ -195,7 +197,7 @@ shortlinksAdmin.patch("/links/:id/details", async (c) => {
     .where(eq(schema.shortlinks.id, row.id))
     .returning()
     .get();
-  return c.json(details(updated));
+  return c.json(await details(updated));
 });
 
 shortlinksAdmin.post("/links/:id/thumbnail", async (c) => {
@@ -211,7 +213,7 @@ shortlinksAdmin.get("/links/:id/thumbnail", async (c) => {
   if (!row) return c.notFound();
   const file = await savedThumbnail(row);
   if (!(await file.exists())) return c.notFound();
-  return new Response(file, {
+  return new Response(file.stream(), {
     headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store" },
   });
 });
@@ -316,7 +318,7 @@ linkApi.post("/links", async (c) => {
     })
     .returning()
     .get();
-  if (!previewImage(row)) void queueThumbnail(row);
+  if (!(await previewImage(row))) void queueThumbnail(row);
   await uploadTags(c, "links", row.id);
   return c.json(linkJson(row), 201);
 });

@@ -1,3 +1,4 @@
+import { storedFile } from "@/lib/storage";
 import { and, eq, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
@@ -16,9 +17,11 @@ export function canDescribe(file: FileShare) {
 }
 
 export async function describeImage(path: string, regenerate: boolean) {
-  const header = Buffer.from(await Bun.file(path).slice(0, 16).arrayBuffer());
+  const header = Buffer.from(await storedFile(path).slice(0, 16).arrayBuffer());
   if (!isRaster(header)) throw new Error("Unsupported image");
-  const preview = await sharp(path, { limitInputPixels: 48_000_000 })
+  const preview = await sharp(Buffer.from(await storedFile(path).arrayBuffer()), {
+    limitInputPixels: 48_000_000,
+  })
     .rotate()
     .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
     .flatten({ background: "white" })

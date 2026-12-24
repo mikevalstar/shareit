@@ -1,5 +1,6 @@
+import { r2, storedFile, putFile } from "@/lib/storage";
 import { resolve4 } from "node:dns/promises";
-import { existsSync } from "node:fs";
+
 import { mkdir, rename, rm } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -22,9 +23,15 @@ export function thumbnailPath(link: Pick<Link, "id" | "target">) {
   );
 }
 
-export function previewImage(link: Link) {
+export async function previewImage(link: Link) {
   const file = thumbnailPath(link);
-  if (existsSync(file) || jobs.has(file)) return "/admin/links/" + link.id + "/thumbnail";
+  if (
+    jobs.has(file) ||
+    (await storedFile(file)
+      .exists()
+      .catch(() => false))
+  )
+    return "/admin/links/" + link.id + "/thumbnail";
   const id = youtubeId(new URL(link.target));
   return link.image || (id ? "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" : null);
 }
@@ -161,12 +168,16 @@ export function queueThumbnail(link: Link) {
   const job = tail.then(async () => {
     try {
       const bytes = await screenshot(link.target);
+      if (r2) {
+        await putFile(file, bytes);
+        return true;
+      }
       await mkdir(directory, { recursive: true });
       await Bun.write(file + ".tmp", bytes);
       await rename(file + ".tmp", file);
       return true;
     } catch {
-      await rm(file + ".tmp", { force: true }).catch(() => {});
+      if (!r2) await rm(file + ".tmp", { force: true }).catch(() => {});
       return false;
     } finally {
       jobs.delete(file);
@@ -180,5 +191,5 @@ export function queueThumbnail(link: Link) {
 export async function savedThumbnail(link: Link) {
   const file = thumbnailPath(link);
   await jobs.get(file);
-  return Bun.file(file);
+  return storedFile(file);
 }

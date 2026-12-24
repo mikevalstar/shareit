@@ -1,4 +1,5 @@
-import { mkdir, rm } from "node:fs/promises";
+import { putFile, removeFile, storedFile } from "@/lib/storage";
+
 import { extname, join } from "node:path";
 import { desc, eq, isNull, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -62,8 +63,7 @@ inboxPublic.post("/inbox", async (c) => {
   const id = newId();
   const ext = extname(file.name);
   const storagePath = join(INBOX_DIR, `${id}${ext}`);
-  await mkdir(INBOX_DIR, { recursive: true });
-  await Bun.write(storagePath, file);
+  await putFile(storagePath, file);
 
   await db
     .insert(schema.inbox)
@@ -172,7 +172,7 @@ inboxAdmin.get("/inbox/:id/download", async (c) => {
   if (!row.readAt) {
     await db.update(schema.inbox).set({ readAt: new Date() }).where(eq(schema.inbox.id, id)).run();
   }
-  const f = Bun.file(row.storagePath);
+  const f = storedFile(row.storagePath);
   if (!(await f.exists())) return c.notFound();
   c.header("Content-Type", row.mime);
   c.header("Content-Disposition", `attachment; filename="${encodeURIComponent(row.filename)}"`);
@@ -183,7 +183,7 @@ inboxAdmin.post("/inbox/:id/delete", async (c) => {
   const id = c.req.param("id");
   const row = await db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get();
   if (!row) return c.notFound();
-  await rm(row.storagePath, { force: true });
+  await removeFile(row.storagePath);
   await db.delete(schema.inbox).where(eq(schema.inbox.id, id)).run();
   return c.redirect("/admin/inbox");
 });

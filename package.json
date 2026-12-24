@@ -23,7 +23,8 @@
     "format": "bun fmt 'src/**/*.{ts,tsx,js,json}' '*.ts' '*.json'",
     "check": "bun run lint && bun run format --check",
     "fix": "bun run lint --fix && bun run format",
-    "db:transfer": "bun run src/scripts/transfer.ts"
+    "db:transfer": "bun run src/scripts/transfer.ts",
+    "storage:migrate": "bun run src/scripts/migrate-storage.ts"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",

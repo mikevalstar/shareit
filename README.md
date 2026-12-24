@@ -451,6 +451,30 @@ bun run build       # bundles Tailwind to public/app.css
 bun run start       # runs the server
 ```
 
+### Copy uploads to a private R2 bucket
+
+Keep `STORAGE_BACKEND=disk` during setup. Configure `R2_BUCKET`, `R2_ENDPOINT`,
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with a separate object read/write key
+for each bucket. The app still checks permissions and expiry and tracks downloads.
+Ordinary worktrees and automated tests use disk. Only the explicit test preview
+should use `shareit-test`.
+
+1. Back up uploads and the inbox. Pause writes and run the following from the app
+   directory with the same upload and inbox paths as the server. Save the manifest
+   outside both directories in a private location.
+   ```bash
+   umask 077
+   STORAGE_BACKEND=r2 bun run storage:migrate shareit-test > "$HOME/shareit-storage-manifest.jsonl"
+   ```
+2. Check the verified count and byte total. Each line maps a source path to a key
+   and SHA-256 digest. The copy skips identical objects and fails on mismatches.
+   It does not remove extra objects or modify local files. Resolve any conflicts
+   before switching. Files under the inbox use the `inbox/` prefix, even when the
+   inbox is inside uploads. Other files use `uploads/`. Keep both path settings.
+3. Set `STORAGE_BACKEND=r2`, restart and check existing shares and new uploads.
+   To revert before new writes, switch back to disk. Reconcile any subsequent
+   uploads, changes and deletions before reverting a writable deployment.
+
 ### Switch to Turso Database (Rust)
 
 Keep development and tests on local SQLite. The [database connection](src/db/index.ts)

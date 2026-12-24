@@ -87,13 +87,15 @@ admin.get("/", async (c) => {
   const linkIds = page.filter((it) => it.kind === "links").map((it) => it.resource);
   const images = new Map(
     linkIds.length
-      ? (
-          await db
-            .select()
-            .from(schema.shortlinks)
-            .where(inArray(schema.shortlinks.id, linkIds))
-            .all()
-        ).map((link) => [link.id, previewImage(link)])
+      ? await Promise.all(
+          (
+            await db
+              .select()
+              .from(schema.shortlinks)
+              .where(inArray(schema.shortlinks.id, linkIds))
+              .all()
+          ).map(async (link) => [link.id, await previewImage(link)] as const),
+        )
       : [],
   );
   const rows = page.map((it) => ({

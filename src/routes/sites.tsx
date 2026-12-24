@@ -1,6 +1,7 @@
+import { siteEntry, storedBody } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
-import { stat } from "node:fs/promises";
+
 import { join } from "node:path";
 import { desc, eq, inArray } from "drizzle-orm";
 import { type Context, Hono } from "hono";
@@ -188,14 +189,14 @@ sitePublic.get("/sites/:slug/*", async (c) => {
   if (!path || path.endsWith("/")) path += "index.html";
   if (!validSitePath(path)) return c.notFound();
   const dest = join(siteDir(row.deploymentId ?? row.id), path);
-  const info = await stat(dest).catch(() => null);
+  const info = await siteEntry(dest);
   if (!info) return c.notFound();
-  if (info.isDirectory() && !url.pathname.endsWith("/"))
+  if (info === "directory" && !url.pathname.endsWith("/"))
     return c.redirect(`${url.pathname}/${url.search}`, 301);
-  if (!info.isFile()) return c.notFound();
+  if (info !== "file") return c.notFound();
   const file = Bun.file(dest);
   if (file.type.startsWith("text/html")) await track(c, "site", row.id, "view");
-  return new Response(file, {
+  return new Response(storedBody(dest), {
     headers: {
       "Content-Type": file.type || "application/octet-stream",
       "Cache-Control": "no-store",

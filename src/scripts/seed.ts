@@ -4,6 +4,7 @@ import { lstat } from "node:fs/promises";
 
 const env = process.env;
 if (
+  env.STORAGE_BACKEND === "r2" ||
   env.TURSO_DB_URL ||
   env.SHAREIT_WORKTREE !== "1" ||
   env.NODE_ENV !== "development" ||

@@ -16,6 +16,7 @@ delete process.env.AUTO_TAGS;
 process.env.FILE_MAX_BYTES = "1024";
 process.env.PUBLIC_URL = "https://share.test";
 
+process.env.STORAGE_BACKEND = "disk";
 delete process.env.TURSO_DB_URL;
 delete process.env.TURSO_DB_TOKEN;
 const { db } = await import("@/db");
@@ -1523,8 +1524,8 @@ describe("admin link thumbnails", () => {
       expiresAt: null,
       image: null,
     };
-    expect(previewImage(link)).toContain("i.ytimg.com/vi/PCV59KRO6z8/");
-    expect(previewImage({ ...link, image: "https://example.org/image.jpg" })).toBe(
+    expect(await previewImage(link)).toContain("i.ytimg.com/vi/PCV59KRO6z8/");
+    expect(await previewImage({ ...link, image: "https://example.org/image.jpg" })).toBe(
       "https://example.org/image.jpg",
     );
   });

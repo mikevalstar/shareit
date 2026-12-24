@@ -67,7 +67,7 @@ export function finishLink(row: Link, fields: Set<Field>, needsPreview: boolean,
     }
     const saved = await current();
     if (!saved) return;
-    if (!previewImage(saved)) void queueThumbnail(saved);
+    if (!(await previewImage(saved))) void queueThumbnail(saved);
     if (!fields.size) return;
     const result = await (draft ??
       suggestLink(

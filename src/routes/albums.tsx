@@ -1,3 +1,4 @@
+import { storedBody, storedFile } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
 import { downloadZip } from "client-zip";
@@ -406,21 +407,23 @@ albumPublic.get("/a/:slug/download.zip", async (c) => {
   await track(c, "album", album.id, "download-all");
 
   const seen = new Map<string, number>();
-  const entries = photos.map((p) => {
-    const n = seen.get(p.filename) ?? 0;
-    seen.set(p.filename, n + 1);
-    const dot = p.filename.lastIndexOf(".");
-    const name =
-      n === 0 ? p.filename : `${p.filename.slice(0, dot)}-${n + 1}${p.filename.slice(dot)}`;
-    return {
-      name,
-      lastModified: p.takenAt ?? p.createdAt,
-      input: Bun.file(photoPaths(p).original),
-      size: p.size,
-    };
-  });
+  function* entries() {
+    for (const p of photos) {
+      const n = seen.get(p.filename) ?? 0;
+      seen.set(p.filename, n + 1);
+      const dot = p.filename.lastIndexOf(".");
+      const name =
+        n === 0 ? p.filename : `${p.filename.slice(0, dot)}-${n + 1}${p.filename.slice(dot)}`;
+      yield {
+        name,
+        lastModified: p.takenAt ?? p.createdAt,
+        input: storedFile(photoPaths(p).original).stream(),
+        size: p.size,
+      };
+    }
+  }
   // Bun drops Content-Length on streamed bodies, so the browser shows no ETA for the zip.
-  const zip = downloadZip(entries);
+  const zip = downloadZip(entries());
   zip.headers.set("Content-Disposition", `attachment; filename="${album.slug}.zip"`);
   zip.headers.set("Cache-Control", "private, no-store");
   return zip;
@@ -486,7 +489,7 @@ albumPublic.get("/a/:slug/:photoId", async (c) => {
 albumPublic.get("/a/:slug/:photoId/thumb.webp", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: true });
   if (!found) return c.notFound();
-  return new Response(Bun.file(photoPaths(found.photo).thumb), {
+  return new Response(storedBody(photoPaths(found.photo).thumb), {
     headers: { "Content-Type": "image/webp", "Cache-Control": photoCache(found.album, "public") },
   });
 });
@@ -494,7 +497,7 @@ albumPublic.get("/a/:slug/:photoId/thumb.webp", async (c) => {
 albumPublic.get("/a/:slug/:photoId/display.jpg", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: true });
   if (!found) return c.notFound();
-  return new Response(Bun.file(photoPaths(found.photo).display), {
+  return new Response(storedBody(photoPaths(found.photo).display), {
     headers: { "Content-Type": "image/jpeg", "Cache-Control": photoCache(found.album, "public") },
   });
 });
@@ -506,10 +509,10 @@ albumPublic.get("/a/:slug/:photoId/original", async (c) => {
   const { photo } = found;
   await track(c, "photo", photo.id, "download");
   const ascii = photo.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  // A BunFile body (not a stream) keeps Content-Length, so the browser can show progress.
-  return new Response(Bun.file(photoPaths(photo).original), {
+  return new Response(storedBody(photoPaths(photo).original), {
     headers: {
       "Content-Type": photo.mime,
+      "Content-Length": String(photo.size),
       "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(photo.filename)}`,
       "Cache-Control": photoCache(found.album, "private"),
     },

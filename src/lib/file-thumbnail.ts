@@ -1,3 +1,4 @@
+import { storedFile, localCopy } from "@/lib/storage";
 import { execFile } from "node:child_process";
 import { extname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -86,9 +87,11 @@ export async function fileThumbnail(kind: "file" | "inbox", id: string): Promise
   const path = row.storagePath;
   if (row.size <= 32 * 1024 * 1024) {
     try {
-      const header = Buffer.from(await Bun.file(path).slice(0, 16).arrayBuffer());
+      const header = Buffer.from(await storedFile(path).slice(0, 16).arrayBuffer());
       if (isRaster(header)) {
-        return await sharp(path, { limitInputPixels: 48_000_000 })
+        return await sharp(Buffer.from(await storedFile(path).arrayBuffer()), {
+          limitInputPixels: 48_000_000,
+        })
           .rotate()
           .resize(width, height, { position: sharp.strategy.attention })
           .timeout({ seconds: 4 })
@@ -96,7 +99,7 @@ export async function fileThumbnail(kind: "file" | "inbox", id: string): Promise
           .toBuffer();
       }
       if (header.toString("latin1").startsWith("%PDF-")) {
-        const page = await firstPage(path);
+        const page = await localCopy(path, firstPage);
         if (page) return page;
       }
     } catch {

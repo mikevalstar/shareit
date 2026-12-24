@@ -1,5 +1,7 @@
-import { mkdir, open, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { diskFiles, putFile, r2, removeTree } from "@/lib/storage";
+import { mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import { BlobReader, type FileEntry, ZipReader } from "@zip.js/zip.js";
 import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -93,12 +95,21 @@ async function publish(
   const root = siteDir(directory);
   let saved: Site | undefined;
   try {
-    const info = await extract(file, root);
+    const staging = r2 ? await mkdtemp(join(tmpdir(), "shareit-site-")) : root;
+    let info;
+    try {
+      info = await extract(file, staging);
+      if (r2)
+        for await (const path of diskFiles(staging))
+          await putFile(join(root, relative(staging, path)), Bun.file(path));
+    } finally {
+      if (r2) await rm(staging, { recursive: true, force: true });
+    }
     const filename = file.name.split(/[/\\]/).pop()?.slice(0, 200) || "site.zip";
     saved = await commit(directory, { filename, ...info });
     return saved;
   } finally {
-    if (!saved) await rm(root, { recursive: true, force: true });
+    if (!saved) await removeTree(root);
   }
 }
 
@@ -138,7 +149,7 @@ export async function republishSite(file: File, current: Site) {
   );
   if (saved) {
     const old = siteDir(current.deploymentId ?? current.id);
-    await rm(old, { recursive: true, force: true }).catch((error) =>
+    await removeTree(old).catch((error) =>
       console.error("Could not remove previous deployment", old, error),
     );
   }
@@ -154,7 +165,7 @@ export async function removeSite(id: string) {
     .returning()
     .get();
   if (!row) return;
-  await rm(siteDir(row.deploymentId ?? id), { recursive: true, force: true });
+  await removeTree(siteDir(row.deploymentId ?? id));
   await db.delete(schema.sites).where(eq(schema.sites.id, id)).run();
 }
 

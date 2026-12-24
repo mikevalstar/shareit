@@ -12,6 +12,7 @@ process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = adminKey;
 process.env.ADMIN_PASSWORD_HASH = "";
 
+process.env.STORAGE_BACKEND = "disk";
 delete process.env.TURSO_DB_URL;
 delete process.env.TURSO_DB_TOKEN;
 const { db } = await import("@/db");

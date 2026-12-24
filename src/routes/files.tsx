@@ -1,6 +1,7 @@
+import { putFile, removeFile, storedFile, storedBody } from "@/lib/storage";
 import { sharePage } from "@/lib/search";
 import { uploadTags } from "@/lib/tags";
-import { mkdir, rm } from "node:fs/promises";
+
 import { extname, join } from "node:path";
 import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
@@ -60,10 +61,9 @@ async function storeFile(
   const ext = extname(filename).toLowerCase();
   const storagePath = join(UPLOAD_DIR, `${id}${/^\.[a-z0-9]{1,16}$/.test(ext) ? ext : ""}`);
   const mime = /^[\w.+-]+\/[\w.+-]+$/.test(file.type) ? file.type : "application/octet-stream";
-  await mkdir(UPLOAD_DIR, { recursive: true });
   let saved: FileShare | undefined;
   try {
-    await Bun.write(storagePath, file);
+    await putFile(storagePath, file);
     // Another request may have claimed this slug while the upload was being written.
     saved = await db
       .insert(schema.files)
@@ -74,7 +74,7 @@ async function storeFile(
     if (saved && !saved.description && canDescribe(saved)) enqueueDescription(saved);
     return saved;
   } finally {
-    if (!saved) await rm(storagePath, { force: true });
+    if (!saved) await removeFile(storagePath);
   }
 }
 
@@ -200,13 +200,14 @@ filePublic.get("/f/:slug", async (c) => {
     )
     .get();
   if (!row) return c.notFound();
-  const f = Bun.file(row.storagePath);
+  const f = storedFile(row.storagePath);
   if (!(await f.exists())) return c.notFound();
   await track(c, "file", row.id, "download");
   const ascii = row.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return new Response(f, {
+  return new Response(storedBody(row.storagePath), {
     headers: {
       "Content-Type": row.mime,
+      "Content-Length": String(row.size),
       "Content-Disposition": `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
       // Uploads can be HTML or SVG; viewed inline they must not run script on this origin.
       "Content-Security-Policy": "sandbox",
