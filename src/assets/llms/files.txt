@@ -2,7 +2,9 @@
 
 [Authentication and guide index]({{SITE_URL}}/llms.txt) · [Find existing shares]({{SITE_URL}}/llms/search.txt)
 
-A file is served at `{{SITE_URL}}/f/<slug>` with its original name and type; share that URL. The
+Files uploaded through the Videos admin screen are converted to MP4. Share `{{SITE_URL}}/v/<slug>` for the player and processing status. The direct file URL works once processing finishes.
+
+A file uploaded through this API is served at `{{SITE_URL}}/f/<slug>` with its original name and type; share that URL. The
 browser shows it inline when it can (PDFs, images, text) and downloads it otherwise. HTML and SVG
 are shown with scripts disabled. With R2, images and files of at least 1 MiB may redirect
 to a signed URL. Follow redirects without forwarding credentials. Share only the stable

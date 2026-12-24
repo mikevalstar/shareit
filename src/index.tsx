@@ -1,3 +1,4 @@
+import { startVideoWorker } from "@/lib/video-worker";
 import { runTagJob, validateUploadTags } from "./lib/tags";
 import { searchApi } from "./routes/search";
 import { tagsAdmin, tagsApi } from "./routes/tags";
@@ -130,6 +131,8 @@ if (process.env.NODE_ENV !== "test" && process.env.AUTO_TAGS !== "off") {
     3000,
   ).unref();
 }
+
+if (process.env.NODE_ENV !== "test") startVideoWorker();
 
 const port = Number(process.env.PORT ?? 3000);
 const hostname = process.env.SHAREIT_WORKTREE === "1" ? "127.0.0.1" : undefined;

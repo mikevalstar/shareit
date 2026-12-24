@@ -1,4 +1,14 @@
-import { videoChunk, videoLimit, videoTypes } from "@/lib/videos";
+import { wakeVideos } from "@/lib/video-worker";
+import {
+  videoChunk,
+  videoLimit,
+  videoTypes,
+  videoPath,
+  uploadStatus,
+  DiskFull,
+  chunkSize,
+  jobFor,
+} from "@/lib/videos";
 import { warmThumbnail } from "@/lib/thumbnail-cache";
 import { directDownload, directFileDisposition, disposition } from "@/lib/download";
 import { putFile, removeFile, storedFile, storedBody } from "@/lib/storage";
@@ -107,9 +117,17 @@ filesAdmin.get("/:scope{files|videos}", async (c) => {
   const ids = all.map((f) => f.id);
   const stats = await eventStatsForKind("file", ids, now);
 
+  const jobs = new Map(
+    videos && ids.length
+      ? (await db.select().from(schema.videoJobs).where(inArray(schema.videoJobs.id, ids))).map(
+          (job) => [job.id, job] as const,
+        )
+      : [],
+  );
   const rows: FileRow[] = all.map((f) => {
     const eventStats = stats.get(f.id);
     return {
+      job: jobs.get(f.id),
       id: f.id,
       slug: f.slug,
       filename: f.filename,
@@ -135,12 +153,42 @@ filesAdmin.get("/:scope{files|videos}", async (c) => {
   );
 });
 
+filesAdmin.get("/videos/uploads/:token", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const id = c.req.param("token");
+  if (await jobFor(id)) return c.json({ complete: true });
+  const status = await uploadStatus(id);
+  return status ? c.json(status) : c.notFound();
+});
+
+filesAdmin.get("/videos/:id/status", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const job = await jobFor(c.req.param("id"));
+  return job ? c.json(job) : c.notFound();
+});
+
+filesAdmin.post("/videos/:id/retry", async (c) => {
+  const jobs = schema.videoJobs;
+  const job = await db
+    .update(jobs)
+    .set({ state: "queued", error: null, progress: 0, eta: null, updatedAt: new Date() })
+    .where(and(eq(jobs.id, c.req.param("id")), eq(jobs.state, "failed")))
+    .returning()
+    .get();
+  if (!job) return c.text("This job cannot be retried", 409);
+  wakeVideos();
+  return c.redirect("/admin/videos", 303);
+});
+
 filesAdmin.post("/videos", async (c) => {
+  if (Number(c.req.header("content-length")) > chunkSize + 65536)
+    return c.text("Chunk too large", 413);
   const form = await c.req.parseBody();
   const slug = slugSchema.safeParse(form.slug);
   const description = form.description ?? "";
+  const file = form.file;
   if (
-    !(form.file instanceof File) ||
+    !(file instanceof File) ||
     !slug.success ||
     typeof description !== "string" ||
     description.length > 500 ||
@@ -151,21 +199,38 @@ filesAdmin.post("/videos", async (c) => {
   if (total > videoLimit) return c.text("Video too large", 413);
   if (!form.token && slug.data && (await fileSlugTaken(slug.data)))
     return c.text("Slug is already taken", 409);
-  const chunk = await videoChunk(form.file, form.token, Number(form.offset), total);
-  if (!chunk) return c.text("Invalid video or chunk", 400);
-  if (!chunk.blob) return c.json({ token: chunk.token });
+  let destination = "";
   try {
-    const saved = await storeFile(
-      chunk.blob,
-      slug.data || (await freeSlug(fileSlugTaken)),
-      null,
-      description.trim() || null,
-      chunk.name,
-    );
-    if (!saved) return c.text("Slug is already taken", 409);
-    return c.json({ url: fullUrl("video", saved.slug) }, 201);
-  } finally {
-    await chunk.cleanup();
+    const chunk = await videoChunk(file, form.token, Number(form.offset), total, async (id) => {
+      destination = slug.data || (await freeSlug(fileSlugTaken));
+      const filename = cleanFilename(file.name).replace(/\.[^.]+$/, "") + ".mp4";
+      try {
+        await db.batch([
+          db.insert(schema.files).values({
+            id,
+            slug: destination,
+            filename,
+            mime: "video/mp4",
+            size: total,
+            storagePath: videoPath(id, "pending"),
+            description: description.trim() || null,
+          }),
+          db.insert(schema.videoJobs).values({ id }),
+        ]);
+      } catch (error) {
+        if (await fileSlugTaken(destination)) return false;
+        throw error;
+      }
+      return true;
+    });
+    if (!chunk) return c.text("Invalid video or chunk", 400);
+    if (chunk.conflict) return c.text("Slug is already taken", 409);
+    if (chunk.token) return c.json({ token: chunk.token });
+    wakeVideos();
+    return c.json({ url: fullUrl("video", destination) }, 201);
+  } catch (error) {
+    if (error instanceof DiskFull) return c.text(error.message, 507);
+    throw error;
   }
 });
 

@@ -15,10 +15,8 @@ To get an alert when someone sends a file, open Settings in the installed app an
 - **Short URLs** at `/<slug>` with visit tracking (IP, UA, referer).
 - **Sites** at `/sites/<slug>/` — deploy a ZIP as one static site with page view tracking.
 - **Files** at `/f/<slug>` — uploads on disk or private R2, downloads tracked.
-- **Videos** at `/v/<slug>` — Video.js plays the original MP4, MOV or WebM without transcoding.
-  Codec support depends on the browser. H.264 MP4 is a good default. The admin uploads up to
-  1 GiB in 16 MiB requests, using temporary disk space on one server until the file is complete.
-  Files and Videos share slugs, private descriptions and expiry. Original `/f/` URLs still work.
+- **Videos** at `/v/<slug>` — share the link after uploading. A processing page switches to
+  Video.js when the MP4 is ready. Files and Videos share slugs, private descriptions and expiry.
   The first playback per page counts once. Preloading and seeking do not count as views.
 - **Snippets** at `/s/<slug>` — multi-file, syntax-highlighted with Shiki. Visitors can wrap long lines and copy individual files. Link previews show the title and file count.
 - **Inbox** at `/inbox` — a public file drop with private admin downloads, limited to 30 uploads an hour across all senders.
@@ -38,6 +36,33 @@ To get an alert when someone sends a file, open Settings in the installed app an
   country, with the latest visits listed below. Filter by the last 24 hours, 7, 30 or 90 days, or all time. Zoom in to separate nearby cities. Bots and your own network are left out until you include them.
 - Single-user admin (argon2 password from env, cookie sessions, 10 sign-in attempts per IP every 15 minutes).
 - Responsive Tailwind v4 interface with locally hosted DM Sans and Fraunces fonts.
+
+## Video processing
+
+Upload MP4, M4V, MOV or WebM files up to 10 GiB under **Videos**. Pause between 16 MiB
+chunks or reselect the same file in the same browser to resume. The browser verifies saved
+chunks before continuing. Use HTTPS or loopback for the browser digest API. Keep the original
+on your device if you want an archival copy.
+
+Install FFmpeg and FFprobe on the app host, with libx264, AAC, JPEG, scale with reset_sar,
+and zscale or transfer-aware swscale for HLG/PQ tone mapping. Apply `bun run db:migrate`
+before starting this release. Keep a single app process on the upload host and use persistent
+local storage for `VIDEO_TEMP_DIR` (default `./data/video-tmp`). Keep that directory private
+and outside the upload tree. Allow room for the input, output and a 20 GiB free-space reserve.
+The app checks free space before accepting uploads and during processing.
+
+The in-process worker reads `video_jobs` from SQLite or Turso. It encodes one video at a time,
+tries VAAPI on `/dev/dri/renderD128` when available, and falls back to libx264. Set
+`VIDEO_ENCODER=software` to skip VAAPI. Output is a fast-start H.264 MP4 targeting 2.5 Mbps,
+at most 30 fps and 1280×720 (720×1280 portrait), with stereo AAC at 128 kbps when audio exists.
+The player poster is a JPEG. After writing both files to R2 or disk, the worker checks their
+SHA-256 digests, publishes them and removes the staged original. The direct `/f/` URL then
+serves the converted MP4. Existing files and generic Files/API uploads keep their original bytes.
+
+After a restart, unfinished jobs re-encode from the staged source. Use **Retry** on a failed
+job within seven days. Cleanup runs on startup and every six hours, removing idle partial
+uploads and old failures while preserving queued and active jobs. After cleanup, failed
+videos require a new upload. Keep the staging volume across restarts and deployments.
 
 ## Setup
 
@@ -265,7 +290,7 @@ Plan HTML, dynamic documents, code, file contents, individual photos and Inbox s
 Use the filter button or type `type:image tag:travel after:2026-06-01 before:2026-07-01`.
 Dates use UTC, including the start date and excluding the end date. Plans use the last HTML
 update, other shares use creation time. Images and videos are subsets of Files in search. Use `type:video` for videos.
-Video results include `playerUrl` alongside the original file URL.
+Video results include `playerUrl` alongside the direct file URL.
 
 Agents can send `q`, `type`, `tag`, `after`, `before` and `page` with the usual `X-Share-Key`.
 The response includes `page`, `pageSize`, `total` and `results` with type, slug, title, public URL,

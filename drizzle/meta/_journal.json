@@ -127,6 +127,13 @@
       "when": 1797981460096,
       "tag": "0017_event_locations",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798124042598,
+      "tag": "0018_video_jobs",
+      "breakpoints": true
     }
   ]
 }

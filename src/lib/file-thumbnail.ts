@@ -1,3 +1,4 @@
+import { videoPath } from "./videos";
 import { storedFile, localCopy } from "@/lib/storage";
 import { execFile } from "node:child_process";
 import { extname, resolve } from "node:path";
@@ -89,6 +90,18 @@ export async function fileThumbnail(kind: "file" | "inbox", id: string) {
 
   // Uploads are immutable. Renaming only changes the fallback card if its label changes.
   const { storagePath: path, size } = row;
+  if (kind === "file" && path === videoPath(id, "pending")) return null;
+  if (kind === "file" && path === videoPath(id, "video.mp4")) {
+    const poster = videoPath(id, "poster.jpg");
+    return {
+      revision: poster,
+      render: async () =>
+        sharp(Buffer.from(await storedFile(poster).arrayBuffer()))
+          .resize(width, height, { fit: "contain" })
+          .webp()
+          .toBuffer(),
+    };
+  }
   const label = fileLabel(row.filename);
   return {
     revision: JSON.stringify([path, size, label]),

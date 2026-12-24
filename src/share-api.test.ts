@@ -7,6 +7,7 @@ import { join } from "node:path";
    app (and its db module) is imported, hence the dynamic imports. */
 const dir = await mkdtemp(join(tmpdir(), "shareit-test-"));
 process.env.DB_PATH = join(dir, "test.db");
+process.env.VIDEO_TEMP_DIR = join(dir, "video-tmp");
 process.env.UPLOAD_DIR = join(dir, "uploads");
 process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = "temporary-admin-test-key";
@@ -2318,7 +2319,7 @@ describe("video shares", () => {
   test("authenticated uploads validate the container, size and upload offset", async () => {
     expect((await request("/admin/videos", { method: "POST" })).status).toBe(302);
     expect((await send("not a video")).status).toBe(400);
-    expect((await send(content, { total: String(2 ** 31) })).status).toBe(413);
+    expect((await send(content, { total: String(10 * 1024 ** 3 + 1) })).status).toBe(413);
     expect(
       (await send(content, { token: "missing", offset: "1", total: String(content.length + 1) }))
         .status,
@@ -2331,19 +2332,101 @@ describe("video shares", () => {
     const first = await send(content.padEnd(chunkSize, "0"), fields);
     const { token } = (await first.json()) as { token: string };
     expect(token).toBeTruthy();
+    const saved = await request("/admin/videos/uploads/" + token, { headers });
+    expect(await saved.json()).toMatchObject({ offset: chunkSize, total: chunkSize + 3 });
+    expect((await request("/admin/videos/uploads/" + token)).status).toBe(302);
     const path = "/v/video-parts/media";
     expect((await request(path)).status).toBe(404);
     const finish = () => send("end", { ...fields, token, offset: String(chunkSize) });
     expect((await finish()).status).toBe(201);
     expect((await finish()).status).toBe(400);
-    const tail = await request(path, { headers: { Range: "bytes=-4" } });
-    expect(await tail.text()).toBe("0end");
+    expect((await request(path)).status).toBe(404);
+    expect((await request("/f/video-parts")).status).toBe(404);
+    expect((await request("/v/video-parts/play", { method: "POST" })).status).toBe(404);
+    expect(await (await request("/v/video-parts")).text()).toContain("Preparing your video");
+    const { stagingDir, cleanupVideos, jobFor } = await import("@/lib/videos");
+    const { drainVideos } = await import("@/lib/video-worker");
+    const source = Bun.file(join(stagingDir(token), "source"));
+    expect(await source.slice(chunkSize - 1).text()).toBe("0end");
+    const future = Date.now() + 8 * 86400000;
+    await cleanupVideos(future);
+    expect(await source.exists()).toBe(true);
+    await drainVideos();
+    expect((await jobFor(token))?.state).toBe("failed");
+    expect(await (await request("/v/video-parts")).text()).not.toContain("FFprobe");
+    const retry = () => request("/admin/videos/" + token + "/retry", { method: "POST", headers });
+    expect((await retry()).status).toBe(303);
+    expect((await retry()).status).toBe(409);
+    await drainVideos();
+    await cleanupVideos();
+    expect(await source.exists()).toBe(true);
+    await cleanupVideos(future);
+    expect((await jobFor(token))?.state).toBe("abandoned");
+    expect(await readdir(process.env.VIDEO_TEMP_DIR!)).not.toContain("video-" + token);
+    expect((await retry()).status).toBe(409);
   });
 
-  test("player links, byte ranges, playback tracking and expiry", async () => {
-    const created = await send(content);
+  test("abandoned partial uploads expire without touching recent files", async () => {
+    const { chunkSize, cleanupVideos, uploadStatus } = await import("@/lib/videos");
+    const first = await send(content.padEnd(chunkSize, "0"), {
+      slug: "unfinished",
+      total: String(10 * 1024 ** 3),
+    });
+    const { token } = (await first.json()) as { token: string };
+    expect(token).toBeTruthy();
+    await cleanupVideos(Date.now() + 6 * 86400000);
+    expect((await uploadStatus(token))?.offset).toBe(chunkSize);
+    await cleanupVideos(Date.now() + 8 * 86400000);
+    expect(await uploadStatus(token)).toBeUndefined();
+  });
+
+  test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))(
+    "transcode, verify, remove source and serve a poster",
+    async () => {
+      const path = join(dir, "tiny.mp4");
+      const result = Bun.spawnSync([
+        "ffmpeg",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x240:duration=1",
+        "-c:v",
+        "libx264",
+        path,
+      ]);
+      expect(result.exitCode).toBe(0);
+      const body = new FormData();
+      body.set("file", Bun.file(path), "tiny.mp4");
+      body.set("token", "");
+      body.set("offset", "0");
+      body.set("total", String(Bun.file(path).size));
+      body.set("slug", "tiny");
+      const response = await request("/admin/videos", { method: "POST", headers, body });
+      expect(response.status).toBe(201);
+      const status = async () => await (await request("/v/tiny/status")).json();
+      expect(await status()).toMatchObject({ state: "queued" });
+      const { drainVideos } = await import("@/lib/video-worker");
+      await drainVideos();
+      expect(await status()).toMatchObject({ state: "ready" });
+      expect(await readdir(process.env.VIDEO_TEMP_DIR!)).toEqual([]);
+      const poster = await request("/v/tiny/poster.jpg");
+      expect(poster.headers.get("content-type")).toBe("image/jpeg");
+      expect((await poster.arrayBuffer()).byteLength).toBeGreaterThan(0);
+      expect(await (await request("/v/tiny")).text()).toContain("/v/tiny/poster.jpg");
+      const media = await request("/v/tiny/media", { headers: { Range: "bytes=0-255" } });
+      expect(media.status).toBe(206);
+      expect(await media.text()).toContain("moov");
+    },
+  );
+
+  test("legacy player links, byte ranges, playback tracking and expiry", async () => {
+    const created = await call("POST", "/api/files", {
+      form: upload("clip.mp4", content, "video/mp4", { slug }),
+    });
     expect(created.status).toBe(201);
-    expect(await created.json()).toEqual({ url: SITE + "/v/" + slug });
+    expect(await created.json()).toMatchObject({ url: SITE + "/f/" + slug });
     expect((await send(content)).status).toBe(409);
     const path = "/v/" + slug;
     const adminPage = await (await request("/admin/videos?q=" + slug, { headers })).text();

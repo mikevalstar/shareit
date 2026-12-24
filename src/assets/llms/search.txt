@@ -27,7 +27,7 @@ All parameters are optional. Use the fewest filters needed.
   Newer shares win ties.
 
 Each result gives `type`, `slug`, `title`, `url`, `tags`, `date` and `expired`. Images and videos use
-type `file`. For videos, share `playerUrl` to open the player. The original remains at `url`. Check expiry before sharing a URL. If several results fit, ask which one to
+type `file`. For videos, share `playerUrl` to open the player. For admin Videos uploads, the player shows progress until ready and `url` serves the converted MP4 afterward. Check expiry before sharing a URL. If several results fit, ask which one to
 use before changing anything. Only share the public URL.
 
 ## Follow up by type

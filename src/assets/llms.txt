@@ -6,7 +6,7 @@ Cloudflare error 1010. For a revision, find the original first and use its updat
 
 ## Find an existing share
 
-- [Search]({{SITE_URL}}/llms/search.txt) — Search metadata across all share types with GET /api/search and filter by type, tag or date. Use `type=video` and share the returned `playerUrl` for playback.
+- [Search]({{SITE_URL}}/llms/search.txt) — Search metadata across all share types with GET /api/search and filter by type, tag or date. Use `type=video` and share the returned `playerUrl` for playback. Newly uploaded videos may still be processing.
 
 ## Tag uploads
 

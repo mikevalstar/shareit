@@ -331,3 +331,27 @@ export const searchItems = sqliteTable(
     index("search_kind_recent").on(t.kind, t.dated, t.id),
   ],
 );
+
+// Legacy videos are files without a job. New shares keep the same file ID and
+// slug while the private original is staged, processed and removed.
+export const videoJobs = sqliteTable(
+  "video_jobs",
+  {
+    id: text("id")
+      .primaryKey()
+      .references(() => files.id, { onDelete: "cascade" }),
+    state: text("state", {
+      enum: ["queued", "transcoding", "publishing", "ready", "failed", "abandoned"],
+    })
+      .notNull()
+      .default("queued"),
+    progress: integer("progress").notNull().default(0),
+    eta: integer("eta"),
+    error: text("error"),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    createdAt: ts(),
+  },
+  (t) => ({ queue: index("video_queue_idx").on(t.state, t.createdAt) }),
+);

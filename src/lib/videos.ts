@@ -1,6 +1,7 @@
-import { appendFile, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, open, readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { and, eq, lt } from "drizzle-orm";
+import { db, schema } from "@/db";
 import { newId } from "./ids";
 
 const formats = new Map([
@@ -11,7 +12,7 @@ const formats = new Map([
 ]);
 export const videoTypes = [...new Set(formats.values())];
 export const videoAccept = [...formats.keys()].join(",");
-export const videoLimit = 1024 ** 3;
+export const videoLimit = 10 * 1024 ** 3;
 export const chunkSize = 16 * 1024 ** 2;
 
 async function videoType(file: File) {
@@ -25,19 +26,40 @@ async function videoType(file: File) {
   if (header.length === 12 && String.fromCharCode(...header.slice(4, 8)) === "ftyp") return type;
 }
 
-// Keep each request below the tunnel limit. Only one request can own an upload
-// at a time. Unfinished uploads expire after 15 minutes of inactivity.
-type Upload = {
-  dir: string;
-  name: string;
-  type: string;
-  total: number;
-  offset: number;
-  timer?: Timer;
-};
-const pending = new Map<string, Upload>();
+export type VideoJob = typeof schema.videoJobs.$inferSelect;
+export const stagingRoot = process.env.VIDEO_TEMP_DIR ?? "./data/video-tmp";
+export const stagingDir = (id: string) => join(stagingRoot, "video-" + id);
+export const videoPath = (id: string, name: string) =>
+  join(process.env.UPLOAD_DIR ?? "./uploads", "videos", id, name);
+export const jobFor = (id: string) =>
+  db.select().from(schema.videoJobs).where(eq(schema.videoJobs.id, id)).get();
+const week = 7 * 86400000;
+const active = new Set<string>();
+const validId = /^[A-Za-z0-9]{21}$/;
+type Manifest = { name: string; total: number; offset: number; hashes: string[] };
+export class DiskFull extends Error {}
 
-export async function videoChunk(file: File, token: string, offset: number, total: number) {
+export async function checkVideoSpace(bytes: number) {
+  const disk = await statfs(stagingRoot);
+  if (disk.bavail * disk.bsize < 20 * 1024 ** 3 + bytes)
+    throw new DiskFull("Not enough free disk space. Keep 20 GB free.");
+}
+
+export async function uploadStatus(id: string): Promise<Manifest | undefined> {
+  if (!validId.test(id)) return;
+  const file = Bun.file(join(stagingDir(id), "upload.json"));
+  if (await file.exists()) return file.json();
+}
+
+// The manifest is the commit point. After a crash a client can overwrite an
+// unacknowledged tail, but never append past a missing or mismatched chunk.
+export async function videoChunk(
+  file: File,
+  token: string,
+  offset: number,
+  total: number,
+  finish: (id: string) => Promise<boolean>,
+) {
   if (
     !Number.isSafeInteger(total) ||
     total > videoLimit ||
@@ -45,42 +67,100 @@ export async function videoChunk(file: File, token: string, offset: number, tota
     !Number.isSafeInteger(offset) ||
     offset < 0 ||
     offset >= total ||
-    file.size !== Math.min(chunkSize, total - offset)
+    file.size !== Math.min(chunkSize, total - offset) ||
+    (token && !validId.test(token))
   )
     return;
-  let upload = pending.get(token);
-  if (!token && !offset) {
-    const type = await videoType(file);
-    if (!type) return;
-    token = newId();
-    upload = {
-      dir: await mkdtemp(join(tmpdir(), "shareit-video-")),
-      name: file.name,
-      type,
-      total,
-      offset,
-    };
-  }
-  if (!upload || upload.offset !== offset || upload.total !== total || upload.name !== file.name)
-    return;
-  pending.delete(token);
-  clearTimeout(upload.timer);
-  const { dir, name, type } = upload;
-  const path = join(dir, "video");
-  const cleanup = () => rm(dir, { recursive: true, force: true });
+  const id = token || newId();
+  if (active.has(id)) return;
+  active.add(id);
+  const dir = stagingDir(id);
   try {
-    await appendFile(path, new Uint8Array(await file.arrayBuffer()));
-    upload.offset += file.size;
-    if (upload.offset === total) return { blob: Bun.file(path, { type }), name, cleanup };
-    upload.timer = setTimeout(() => {
-      pending.delete(token);
-      void cleanup().catch(() => console.error("Video upload cleanup failed"));
-    }, 900000);
-    upload.timer.unref();
-    pending.set(token, upload);
-    return { token };
-  } catch (error) {
-    await cleanup();
-    throw error;
+    let manifest: Manifest | undefined;
+    if (!token) {
+      if (offset || !(await videoType(file))) return;
+      await mkdir(stagingRoot, { recursive: true, mode: 0o700 });
+      await checkVideoSpace(total);
+      await mkdir(dir, { mode: 0o700 });
+      manifest = { name: file.name, total, offset: 0, hashes: [] };
+    } else {
+      if (offset + file.size === total && (await jobFor(id))) return;
+      manifest = await uploadStatus(id);
+      if (
+        !manifest ||
+        manifest.name !== file.name ||
+        manifest.total !== total ||
+        manifest.offset !== offset
+      )
+        return;
+    }
+    await checkVideoSpace(file.size);
+    const data = new Uint8Array(await file.arrayBuffer());
+    const handle = await open(join(dir, "source"), token ? "r+" : "wx", 0o600);
+    try {
+      if ((await handle.stat()).size < offset) return;
+      await handle.truncate(offset);
+      let written = 0;
+      while (written < data.length) {
+        const result = await handle.write(data, written, data.length - written, offset + written);
+        if (!result.bytesWritten) throw Error("Incomplete write");
+        written += result.bytesWritten;
+      }
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    manifest.offset += data.length;
+    manifest.hashes.push(new Bun.CryptoHasher("sha256").update(data).digest("hex"));
+    if (manifest.offset === total) {
+      if (!(await finish(id))) return { conflict: true };
+      await rm(join(dir, "upload.json"), { force: true });
+      return { complete: true };
+    }
+    await Bun.write(join(dir, "next.json"), JSON.stringify(manifest));
+    await rename(join(dir, "next.json"), join(dir, "upload.json"));
+    return { token: id };
+  } finally {
+    active.delete(id);
+  }
+}
+
+export async function cleanupVideos(now = Date.now()) {
+  const cutoff = new Date(now - week);
+  await mkdir(stagingRoot, { recursive: true, mode: 0o700 });
+  for (const item of await readdir(stagingRoot, { withFileTypes: true })) {
+    if (!item.name.startsWith("video-")) continue;
+    const id = item.name.slice(6);
+    if (!item.isDirectory() || !validId.test(id) || active.has(id)) continue;
+    const dir = stagingDir(id);
+    const info = await stat(dir).catch(() => null);
+    if (!info || active.has(id)) continue;
+    active.add(id);
+    try {
+      const job = await jobFor(id);
+      if (job?.state !== "ready" && info.mtimeMs > cutoff.getTime()) continue;
+      if (job?.state === "failed") {
+        const changed = await db
+          .update(schema.videoJobs)
+          .set({
+            state: "abandoned",
+            error: "The original expired. Upload this video again.",
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(schema.videoJobs.id, id),
+              eq(schema.videoJobs.state, "failed"),
+              lt(schema.videoJobs.updatedAt, cutoff),
+            ),
+          )
+          .returning()
+          .get();
+        if (!changed) continue;
+      } else if (job && job.state !== "ready" && job.state !== "abandoned") continue;
+      await rm(dir, { recursive: true, force: true });
+    } finally {
+      active.delete(id);
+    }
   }
 }
