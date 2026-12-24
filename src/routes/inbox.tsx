@@ -65,7 +65,8 @@ inboxPublic.post("/inbox", async (c) => {
   await mkdir(INBOX_DIR, { recursive: true });
   await Bun.write(storagePath, file);
 
-  db.insert(schema.inbox)
+  await db
+    .insert(schema.inbox)
     .values({
       id,
       filename: file.name,
@@ -107,11 +108,11 @@ inboxAdmin.post("/inbox/push", async (c) => {
     )
   )
     return c.body(null, 400);
-  setInboxPush(endpoint, enabled);
+  await setInboxPush(endpoint, enabled);
   return c.body(null, 204);
 });
 
-inboxAdmin.get("/inbox", (c) => {
+inboxAdmin.get("/inbox", async (c) => {
   const pq = readPageQuery(c);
   const where = pq.q
     ? or(
@@ -122,13 +123,15 @@ inboxAdmin.get("/inbox", (c) => {
     : undefined;
 
   const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.inbox)
-      .where(where)
-      .get()?.n ?? 0;
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.inbox)
+        .where(where)
+        .get()
+    )?.n ?? 0;
 
-  const all = db
+  const all = await db
     .select()
     .from(schema.inbox)
     .where(where)
@@ -138,11 +141,13 @@ inboxAdmin.get("/inbox", (c) => {
     .all();
 
   const unread =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.inbox)
-      .where(isNull(schema.inbox.readAt))
-      .get()?.n ?? 0;
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.inbox)
+        .where(isNull(schema.inbox.readAt))
+        .get()
+    )?.n ?? 0;
 
   const now = new Date();
   const rows: InboxRow[] = all.map((r) => ({
@@ -162,10 +167,10 @@ inboxAdmin.get("/inbox", (c) => {
 
 inboxAdmin.get("/inbox/:id/download", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get();
+  const row = await db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get();
   if (!row) return c.notFound();
   if (!row.readAt) {
-    db.update(schema.inbox).set({ readAt: new Date() }).where(eq(schema.inbox.id, id)).run();
+    await db.update(schema.inbox).set({ readAt: new Date() }).where(eq(schema.inbox.id, id)).run();
   }
   const f = Bun.file(row.storagePath);
   if (!(await f.exists())) return c.notFound();
@@ -176,9 +181,9 @@ inboxAdmin.get("/inbox/:id/download", async (c) => {
 
 inboxAdmin.post("/inbox/:id/delete", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get();
+  const row = await db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get();
   if (!row) return c.notFound();
   await rm(row.storagePath, { force: true });
-  db.delete(schema.inbox).where(eq(schema.inbox.id, id)).run();
+  await db.delete(schema.inbox).where(eq(schema.inbox.id, id)).run();
   return c.redirect("/admin/inbox");
 });

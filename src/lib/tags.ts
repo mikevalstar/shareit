@@ -51,15 +51,15 @@ export function library() {
     sql`select t.name,t.icon,coalesce(t.icon,g.icon) resolvedIcon, t.group_id groupId, favorite, count(resource) uses from tags t left join tag_groups g on t.group_id=g.id left join resource_tags on tag=t.name and source!='dismissed' group by t.name order by uses desc,t.name`,
   );
 }
-export function catalog() {
-  return library().map(({ name, uses }) => ({ name, uses }));
+export async function catalog() {
+  return (await library()).map(({ name, uses }) => ({ name, uses }));
 }
 export type TagLabel = { tag: string; icon: string | null };
-export function tagsForRows(rows: { id: string }[]) {
+export async function tagsForRows(rows: { id: string }[]) {
   const byItem = new Map<string, TagLabel[]>();
   if (!rows.length) return byItem;
   const { kind, resource, tag, source } = schema.resourceTags;
-  const labels = db
+  const labels = await db
     .select({
       kind,
       resource,
@@ -94,31 +94,31 @@ export function assigned(kind: string, id: string) {
     sql`select tag,source from resource_tags where kind=${kind} and resource=${id} and source!='dismissed' order by tag`,
   );
 }
-export function assign(
+export async function assign(
   kind: string,
   id: string,
   names: string[],
   source: "agent" | "manual" | "auto",
   replace = false,
 ) {
-  db.transaction(() => {
+  await db.transaction(async (tx) => {
     if (source === "auto")
-      db.run(
+      await tx.run(
         sql`delete from resource_tags where kind=${kind} and resource=${id} and source='auto'`,
       );
     if (replace)
-      db.run(
+      await tx.run(
         sql`update resource_tags set source='dismissed' where kind=${kind} and resource=${id}`,
       );
     for (const name of names) {
       if (source === "auto") {
         // A tag may have been renamed or deleted while Ollama was running.
-        db.run(sql`insert or ignore into resource_tags(kind,resource,tag,source)
+        await tx.run(sql`insert or ignore into resource_tags(kind,resource,tag,source)
           select ${kind},${id},name,'auto' from tags where name=${name}`);
         continue;
       }
-      db.run(sql`insert or ignore into tags(name) values(${name})`);
-      db.run(sql`insert into resource_tags(kind,resource,tag,source) values(${kind},${id},${name},${source})
+      await tx.run(sql`insert or ignore into tags(name) values(${name})`);
+      await tx.run(sql`insert into resource_tags(kind,resource,tag,source) values(${kind},${id},${name},${source})
  on conflict(kind,resource,tag) do update set source=excluded.source where excluded.source='manual' or source!='manual'`);
     }
   });
@@ -138,9 +138,9 @@ export const validateUploadTags: MiddlewareHandler = async (c, next) => {
     return c.json({ error: "X-Share-Tags must be a JSON array of up to 32 tag names" }, 400);
   await next();
 };
-export function uploadTags(c: Context, kind: string, id: string) {
+export async function uploadTags(c: Context, kind: string, id: string) {
   const names = header(c);
-  if (names?.length) assign(kind, id, names, "agent");
+  if (names?.length) await assign(kind, id, names, "agent");
 }
 
 // Keep explicit title matches even when the model combines words ("coffee-notes").
@@ -161,39 +161,43 @@ export function matchTopics(vocabulary: Set<string>, topics: string[], title: st
 let busy = false;
 export async function runTagJob() {
   if (busy) return;
-  const job = db.all<{ kind: string; resource: string; token: number }>(
-    sql`select kind,resource,rowid token from tag_jobs where status='pending' order by created_at,rowid limit 1`,
+  const job = (
+    await db.all<{ kind: string; resource: string; token: number }>(
+      sql`select kind,resource,rowid token from tag_jobs where status='pending' order by created_at,rowid limit 1`,
+    )
   )[0];
-  if (!job) return;
+  if (!job || busy) return;
   busy = true;
   const { kind, resource: id } = job;
   const match = sql`kind=${kind} and resource=${id} and rowid=${job.token}`;
-  const current = () =>
-    db.all<Resource>(
-      sql`select r.* from ${resources} r where r.kind=${kind} and r.id=${id} and not restricted and exists(select 1 from tag_jobs where ${match})`,
+  const current = async () =>
+    (
+      await db.all<Resource>(
+        sql`select r.* from ${resources} r where r.kind=${kind} and r.id=${id} and not restricted and exists(select 1 from tag_jobs where ${match})`,
+      )
     )[0];
   try {
-    const row = current();
+    const row = await current();
     if (!row) {
-      db.run(sql`delete from tag_jobs where ${match}`);
+      await db.run(sql`delete from tag_jobs where ${match}`);
       return;
     }
     const url = row.target && URL.parse(row.target);
     const filenames =
       kind === "snippets"
-        ? db.all<{ filename: string; language: string | null }>(
+        ? await db.all<{ filename: string; language: string | null }>(
             sql`select substr(filename,1,100) filename,substr(language,1,40) language from snippet_files where snippet_id=${id} order by position limit 8`,
           )
         : undefined;
     const metadata = {
       filenames,
-      assignedGroups: db
-        .all<{ name: string }>(
+      assignedGroups: (
+        await db.all<{ name: string }>(
           sql`select distinct g.name from tag_groups g join tags t on t.group_id=g.id join resource_tags r on r.tag=t.name where r.kind=${kind} and r.resource=${id} and r.source in ('manual','agent') limit 32`,
         )
-        .map((g) => g.name),
+      ).map((g) => g.name),
       site: kind === "sites" ? row.slug : undefined,
-      assigned: assigned(kind, id)
+      assigned: (await assigned(kind, id))
         .filter((t) => t.source !== "auto")
         .map((t) => t.tag)
         .slice(0, 32),
@@ -207,10 +211,10 @@ export async function runTagJob() {
     };
     // Extract topics independently so unrelated catalog entries cannot bias the model.
     const vocabulary = new Set(
-      db.all<{ name: string }>(sql`select name from tags`).map((t) => t.name),
+      (await db.all<{ name: string }>(sql`select name from tags`)).map((t) => t.name),
     );
     if (!vocabulary.size) {
-      db.run(sql`delete from tag_jobs where ${match}`);
+      await db.run(sql`delete from tag_jobs where ${match}`);
       return;
     }
     const result = await generateDraft(
@@ -220,11 +224,11 @@ export async function runTagJob() {
       new AbortController().signal,
     );
     const names = matchTopics(vocabulary, result.tags, metadata.title);
-    if (!current()) return;
-    assign(kind, id, names, "auto");
-    db.run(sql`delete from tag_jobs where ${match}`);
+    if (!(await current())) return;
+    await assign(kind, id, names, "auto");
+    await db.run(sql`delete from tag_jobs where ${match}`);
   } catch {
-    db.run(sql`update tag_jobs set status='failed' where ${match}`);
+    await db.run(sql`update tag_jobs set status='failed' where ${match}`);
   } finally {
     busy = false;
   }

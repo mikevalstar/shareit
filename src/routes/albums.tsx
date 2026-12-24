@@ -97,19 +97,19 @@ function parseAlbumForm(form: Record<string, string | File>) {
   return { values, data: parsed.data } as const;
 }
 
-albumsAdmin.get("/albums", (c) => {
+albumsAdmin.get("/albums", async (c) => {
   const pq = readPageQuery(c);
   const {
     total,
     rows: albums,
     error,
-  } = sharePage(pq, "albums", (ids) =>
+  } = await sharePage(pq, "albums", (ids) =>
     db.select().from(schema.albums).where(inArray(schema.albums.id, ids)).all(),
   );
   const now = new Date();
   const ids = albums.map((a) => a.id);
-  const summaries = albumSummaries(ids);
-  const stats = eventStatsForKind("album", ids, now);
+  const summaries = await albumSummaries(ids);
+  const stats = await eventStatsForKind("album", ids, now);
   const rows: AlbumRow[] = albums.map((a) => {
     const s = summaries.get(a.id);
     return {
@@ -137,11 +137,12 @@ albumsAdmin.post("/new/album", async (c) => {
   const form = parseAlbumForm(await c.req.parseBody());
   if (!form.data) return c.html(<AlbumForm values={form.values} error={form.error} />, 400);
   const slug = form.data.slug || newSlug();
-  if (slugTaken(slug)) {
+  if (await slugTaken(slug)) {
     return c.html(<AlbumForm values={form.values} error={`/a/${slug} is already taken`} />, 400);
   }
   const id = newId();
-  db.insert(schema.albums)
+  await db
+    .insert(schema.albums)
     .values({
       id,
       slug,
@@ -153,14 +154,14 @@ albumsAdmin.post("/new/album", async (c) => {
   return c.redirect(`/admin/albums/${id}`);
 });
 
-const albumById = (id: string) =>
+const albumById = async (id: string) =>
   db.select().from(schema.albums).where(eq(schema.albums.id, id)).get();
 
 /* Per-photo views and original downloads, for the manage grid. */
-function photoStats(photoIds: string[]) {
+async function photoStats(photoIds: string[]) {
   const out = new Map<string, { views: number; downloads: number }>();
   if (photoIds.length === 0) return out;
-  const rows = db
+  const rows = await db
     .select({
       id: schema.events.resourceId,
       action: schema.events.action,
@@ -196,13 +197,13 @@ function adminPhoto(
   };
 }
 
-function renderManage(
+async function renderManage(
   c: Context,
   album: Album,
   extra: { values?: AlbumFormValues; error?: string; saved?: boolean } = {},
 ) {
-  const photos = loadPhotos(album.id);
-  const stats = photoStats(photos.map((p) => p.id));
+  const photos = await loadPhotos(album.id);
+  const stats = await photoStats(photos.map((p) => p.id));
   return c.html(
     <AlbumManage
       id={album.id}
@@ -227,22 +228,23 @@ function renderManage(
   );
 }
 
-albumsAdmin.get("/albums/:id", (c) => {
-  const album = albumById(c.req.param("id"));
+albumsAdmin.get("/albums/:id", async (c) => {
+  const album = await albumById(c.req.param("id"));
   if (!album) return c.notFound();
   return renderManage(c, album, { saved: c.req.query("saved") === "1" });
 });
 
 albumsAdmin.post("/albums/:id", async (c) => {
-  const album = albumById(c.req.param("id"));
+  const album = await albumById(c.req.param("id"));
   if (!album) return c.notFound();
   const form = parseAlbumForm(await c.req.parseBody());
   if (!form.data) return renderManage(c, album, { values: form.values, error: form.error });
   const slug = form.data.slug || album.slug;
-  if (slugTaken(slug, album.id)) {
+  if (await slugTaken(slug, album.id)) {
     return renderManage(c, album, { values: form.values, error: `/a/${slug} is already taken` });
   }
-  db.update(schema.albums)
+  await db
+    .update(schema.albums)
     .set({
       slug,
       title: form.data.title,
@@ -254,10 +256,11 @@ albumsAdmin.post("/albums/:id", async (c) => {
   return c.redirect(`/admin/albums/${album.id}?saved=1`);
 });
 
-albumsAdmin.post("/albums/:id/expire", (c) => {
-  const album = albumById(c.req.param("id"));
+albumsAdmin.post("/albums/:id/expire", async (c) => {
+  const album = await albumById(c.req.param("id"));
   if (!album) return c.notFound();
-  db.update(schema.albums)
+  await db
+    .update(schema.albums)
     .set({ expiresAt: isExpired(album) ? null : new Date() })
     .where(eq(schema.albums.id, album.id))
     .run();
@@ -265,7 +268,7 @@ albumsAdmin.post("/albums/:id/expire", (c) => {
 });
 
 albumsAdmin.post("/albums/:id/delete", async (c) => {
-  const album = albumById(c.req.param("id"));
+  const album = await albumById(c.req.param("id"));
   if (!album) return c.notFound();
   await deleteAlbum(album);
   return c.redirect("/admin/albums");
@@ -273,15 +276,17 @@ albumsAdmin.post("/albums/:id/delete", async (c) => {
 
 /* XHR target for the drop zone: responds with the rendered tile to slot into the grid. */
 albumsAdmin.post("/albums/:id/photos", async (c) => {
-  const album = albumById(c.req.param("id"));
+  const album = await albumById(c.req.param("id"));
   if (!album) return c.text("Album not found", 404);
   const result = await ingest(album.id, (await c.req.parseBody()).file);
   if ("error" in result) return c.text(result.error, result.status);
-  const count = db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.photos)
-    .where(eq(schema.photos.albumId, album.id))
-    .get()?.n;
+  const count = (
+    await db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.photos)
+      .where(eq(schema.photos.albumId, album.id))
+      .get()
+  )?.n;
   return c.html(
     <AdminPhotoTile
       albumId={album.id}
@@ -294,7 +299,7 @@ albumsAdmin.post("/albums/:id/photos", async (c) => {
 
 albumsAdmin.post("/albums/:id/photos/:photoId/delete", async (c) => {
   const id = c.req.param("id");
-  const photo = db
+  const photo = await db
     .select()
     .from(schema.photos)
     .where(and(eq(schema.photos.id, c.req.param("photoId")), eq(schema.photos.albumId, id)))
@@ -305,19 +310,19 @@ albumsAdmin.post("/albums/:id/photos/:photoId/delete", async (c) => {
 });
 
 albumsAdmin.post("/albums/:id/order", async (c) => {
-  const album = albumById(c.req.param("id"));
+  const album = await albumById(c.req.param("id"));
   if (!album) return c.json({ error: "Album not found" }, 404);
   const body = z
     .object({ order: z.array(z.string()) })
     .safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "order must be an array of photo ids" }, 400);
-  const error = setOrder(album.id, body.data.order);
+  const error = await setOrder(album.id, body.data.order);
   return error ? c.json({ error }, 400) : c.json({ ok: true });
 });
 
-albumsAdmin.post("/albums/:id/order/reset", (c) => {
+albumsAdmin.post("/albums/:id/order/reset", async (c) => {
   const id = c.req.param("id");
-  setOrder(id, null);
+  await setOrder(id, null);
   return c.redirect(`/admin/albums/${id}`);
 });
 
@@ -349,10 +354,10 @@ function dateRange(photos: Photo[]) {
 }
 
 albumPublic.get("/a/:slug", async (c) => {
-  const album = liveAlbum(c.req.param("slug"));
+  const album = await liveAlbum(c.req.param("slug"));
   if (!album) return c.notFound();
-  const photos = loadPhotos(album.id);
-  track(c, "album", album.id, "view");
+  const photos = await loadPhotos(album.id);
+  await track(c, "album", album.id, "view");
   const authed = await isAuthed(c);
   const cover = photos[0];
   const range = dateRange(photos);
@@ -393,12 +398,12 @@ function displaySize(p: Photo): [number, number] {
 }
 
 /* Registered before /a/:slug/:photoId so "download.zip" isn't read as a photo id. */
-albumPublic.get("/a/:slug/download.zip", (c) => {
-  const album = liveAlbum(c.req.param("slug"));
+albumPublic.get("/a/:slug/download.zip", async (c) => {
+  const album = await liveAlbum(c.req.param("slug"));
   if (!album) return c.notFound();
-  const photos = loadPhotos(album.id);
+  const photos = await loadPhotos(album.id);
   if (photos.length === 0) return c.notFound();
-  track(c, "album", album.id, "download-all");
+  await track(c, "album", album.id, "download-all");
 
   const seen = new Map<string, number>();
   const entries = photos.map((p) => {
@@ -426,10 +431,10 @@ albumPublic.get("/a/:slug/download.zip", (c) => {
 async function findPhoto(c: Context, opts: { ownerSeesExpired: boolean }) {
   const slug = c.req.param("slug") ?? "";
   const album =
-    liveAlbum(slug) ??
-    (opts.ownerSeesExpired && (await isAuthed(c)) ? albumBySlug(slug) : undefined);
+    (await liveAlbum(slug)) ??
+    (opts.ownerSeesExpired && (await isAuthed(c)) ? await albumBySlug(slug) : undefined);
   if (!album) return null;
-  const photo = db
+  const photo = await db
     .select()
     .from(schema.photos)
     .where(
@@ -443,7 +448,7 @@ albumPublic.get("/a/:slug/:photoId", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: false });
   if (!found) return c.notFound();
   const { album, photo } = found;
-  const photos = loadPhotos(album.id);
+  const photos = await loadPhotos(album.id);
   const index = photos.findIndex((p) => p.id === photo.id);
   const neighbour = (p: Photo | undefined) => {
     if (!p) return null;
@@ -451,7 +456,7 @@ albumPublic.get("/a/:slug/:photoId", async (c) => {
     return { page: urls.page, display: urls.display };
   };
   const urls = photoUrls(album.slug, photo.id);
-  track(c, "photo", photo.id, "view");
+  await track(c, "photo", photo.id, "view");
   return c.html(
     <PhotoView
       albumTitle={album.title}
@@ -499,7 +504,7 @@ albumPublic.get("/a/:slug/:photoId/original", async (c) => {
   const found = await findPhoto(c, { ownerSeesExpired: false });
   if (!found) return c.notFound();
   const { photo } = found;
-  track(c, "photo", photo.id, "download");
+  await track(c, "photo", photo.id, "download");
   const ascii = photo.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
   // A BunFile body (not a stream) keeps Content-Length, so the browser can show progress.
   return new Response(Bun.file(photoPaths(photo).original), {
@@ -528,9 +533,9 @@ const apiPatch = apiFields.partial().extend({ order: z.array(z.string()).nullabl
 const toDate = (iso: string | null | undefined) => (iso ? new Date(iso) : null);
 const cleanDescription = (d: string | null | undefined) => d?.trim() || null;
 
-albumApi.get("/albums", (c) => {
-  const albums = db.select().from(schema.albums).orderBy(desc(schema.albums.createdAt)).all();
-  const summaries = albumSummaries(albums.map((a) => a.id));
+albumApi.get("/albums", async (c) => {
+  const albums = await db.select().from(schema.albums).orderBy(desc(schema.albums.createdAt)).all();
+  const summaries = await albumSummaries(albums.map((a) => a.id));
   return c.json(
     albums.map((a) => ({
       slug: a.slug,
@@ -548,8 +553,8 @@ albumApi.post("/albums", async (c) => {
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? newSlug();
-  if (slugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
-  const album = db
+  if (await slugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  const album = await db
     .insert(schema.albums)
     .values({
       id: newId(),
@@ -560,28 +565,29 @@ albumApi.post("/albums", async (c) => {
     })
     .returning()
     .get();
-  uploadTags(c, "albums", album.id);
-  return c.json(albumJson(album), 201);
+  await uploadTags(c, "albums", album.id);
+  return c.json(await albumJson(album), 201);
 });
 
-albumApi.get("/albums/:slug", (c) => {
-  const album = albumBySlug(c.req.param("slug"));
-  return album ? c.json(albumJson(album)) : c.json({ error: "Album not found" }, 404);
+albumApi.get("/albums/:slug", async (c) => {
+  const album = await albumBySlug(c.req.param("slug"));
+  return album ? c.json(await albumJson(album)) : c.json({ error: "Album not found" }, 404);
 });
 
 albumApi.patch("/albums/:slug", async (c) => {
-  const album = albumBySlug(c.req.param("slug"));
+  const album = await albumBySlug(c.req.param("slug"));
   if (!album) return c.json({ error: "Album not found" }, 404);
   const body = await readJson(c, apiPatch);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? album.slug;
-  if (slugTaken(slug, album.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  if (await slugTaken(slug, album.id))
+    return c.json({ error: `Slug "${slug}" is already taken` }, 409);
   if (d.order !== undefined) {
-    const error = setOrder(album.id, d.order);
+    const error = await setOrder(album.id, d.order);
     if (error) return c.json({ error }, 400);
   }
-  const updated = db
+  const updated = await db
     .update(schema.albums)
     .set({
       slug,
@@ -593,22 +599,22 @@ albumApi.patch("/albums/:slug", async (c) => {
     .where(eq(schema.albums.id, album.id))
     .returning()
     .get();
-  return c.json(albumJson(updated));
+  return c.json(await albumJson(updated));
 });
 
 albumApi.post("/albums/:slug/photos", async (c) => {
-  const album = albumBySlug(c.req.param("slug"));
+  const album = await albumBySlug(c.req.param("slug"));
   if (!album) return c.json({ error: "Album not found" }, 404);
   const result = await ingest(album.id, (await c.req.parseBody()).file);
   if ("error" in result) return c.json({ error: result.error }, result.status);
-  uploadTags(c, "photos", result.photo.id);
+  await uploadTags(c, "photos", result.photo.id);
   return c.json(photoJson(album, result.photo), 201);
 });
 
 albumApi.delete("/albums/:slug/photos/:photoId", async (c) => {
-  const album = albumBySlug(c.req.param("slug"));
+  const album = await albumBySlug(c.req.param("slug"));
   if (!album) return c.json({ error: "Album not found" }, 404);
-  const photo = db
+  const photo = await db
     .select()
     .from(schema.photos)
     .where(and(eq(schema.photos.id, c.req.param("photoId")), eq(schema.photos.albumId, album.id)))

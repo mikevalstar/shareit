@@ -27,7 +27,7 @@ import { Files } from "@/views/pages";
 
 const { sites } = schema;
 const maxBytes = Number.parseInt(process.env.FILE_MAX_BYTES ?? "", 10) || 100 * 1024 * 1024;
-const bySlug = (slug: string) => db.select().from(sites).where(eq(sites.slug, slug)).get();
+const bySlug = async (slug: string) => db.select().from(sites).where(eq(sites.slug, slug)).get();
 const uploadFields = z.object({ slug: apiSlug.optional(), expiresAt: apiExpiresAt.optional() });
 function siteJson({ deploymentId: _, ...row }: Site) {
   return {
@@ -66,15 +66,15 @@ async function upload(c: Context, admin: boolean, current?: Site) {
     });
     if (!parsed.success) return error("Invalid slug or expiresAt");
     const { slug, expiresAt } = parsed.data;
-    const taken = (value: string) => !!bySlug(value);
-    if (slug && taken(slug)) return error("Slug is already taken", 409);
+    const taken = async (value: string) => !!(await bySlug(value));
+    if (slug && (await taken(slug))) return error("Slug is already taken", 409);
     const row = await deploySite(
       file,
-      slug ?? freeSlug(taken),
+      slug ?? (await freeSlug(taken)),
       expiresAt ? new Date(expiresAt) : null,
     );
     if (!row) return error("Slug is already taken", 409);
-    if (!admin) uploadTags(c, "sites", row.id);
+    if (!admin) await uploadTags(c, "sites", row.id);
     return admin ? c.redirect("/admin/sites") : c.json(siteJson(row), 201);
   } catch (e) {
     if (e instanceof InvalidSite) return error(e.message);
@@ -84,17 +84,17 @@ async function upload(c: Context, admin: boolean, current?: Site) {
 
 export const sitesAdmin = new Hono();
 sitesAdmin.use("*", requireAuth);
-sitesAdmin.get("/sites", (c) => {
+sitesAdmin.get("/sites", async (c) => {
   const pq = readPageQuery(c);
   const {
     total,
     rows: page,
     error,
-  } = sharePage(pq, "sites", (ids) =>
+  } = await sharePage(pq, "sites", (ids) =>
     db.select().from(schema.sites).where(inArray(schema.sites.id, ids)).all(),
   );
   const now = new Date();
-  const stats = eventStatsForKind(
+  const stats = await eventStatsForKind(
     "site",
     page.map((s) => s.id),
     now,
@@ -114,9 +114,9 @@ sitesAdmin.get("/sites", (c) => {
     />,
   );
 });
-sitesAdmin.post("/sites", (c) => upload(c, true));
-sitesAdmin.post("/sites/:id/republish", (c) => {
-  const row = db
+sitesAdmin.post("/sites", async (c) => upload(c, true));
+sitesAdmin.post("/sites/:id/republish", async (c) => {
+  const row = await db
     .select()
     .from(sites)
     .where(eq(sites.id, c.req.param("id")))
@@ -125,7 +125,7 @@ sitesAdmin.post("/sites/:id/republish", (c) => {
   return upload(c, true, row);
 });
 sitesAdmin.post("/sites/:id/delete", async (c) => {
-  const row = db
+  const row = await db
     .select()
     .from(sites)
     .where(eq(sites.id, c.req.param("id")))
@@ -136,21 +136,21 @@ sitesAdmin.post("/sites/:id/delete", async (c) => {
 });
 
 export const siteApi = new Hono();
-siteApi.post("/sites", (c) => upload(c, false));
+siteApi.post("/sites", async (c) => upload(c, false));
 siteApi.put("/sites/:slug", async (c) => {
-  const row = bySlug(c.req.param("slug"));
+  const row = await bySlug(c.req.param("slug"));
   if (!row || isExpired(row.expiresAt)) return c.json({ error: "Site not found" }, 404);
   return upload(c, false, row);
 });
-siteApi.get("/sites", (c) =>
-  c.json(db.select().from(sites).orderBy(desc(sites.createdAt)).all().map(siteJson)),
+siteApi.get("/sites", async (c) =>
+  c.json((await db.select().from(sites).orderBy(desc(sites.createdAt)).all()).map(siteJson)),
 );
-siteApi.get("/sites/:slug", (c) => {
-  const row = bySlug(c.req.param("slug"));
+siteApi.get("/sites/:slug", async (c) => {
+  const row = await bySlug(c.req.param("slug"));
   return row ? c.json(siteJson(row)) : c.json({ error: "Site not found" }, 404);
 });
 siteApi.delete("/sites/:slug", async (c) => {
-  const row = bySlug(c.req.param("slug"));
+  const row = await bySlug(c.req.param("slug"));
   if (!row) return c.json({ error: "Site not found" }, 404);
   await removeSite(row.id);
   return c.json({ deleted: true });
@@ -158,7 +158,7 @@ siteApi.delete("/sites/:slug", async (c) => {
 siteApi.patch("/sites/:slug", async (c) => {
   const body = await readJson(c, z.strictObject({ expiresAt: apiExpiresAt }));
   if ("error" in body) return c.json({ error: body.error }, 400);
-  const row = bySlug(c.req.param("slug"));
+  const row = await bySlug(c.req.param("slug"));
   if (!row || isExpired(row.expiresAt)) return c.json({ error: "Site not found" }, 404);
   const expiresAt = body.data.expiresAt ? new Date(body.data.expiresAt) : null;
   if (isExpired(expiresAt)) {
@@ -166,13 +166,15 @@ siteApi.patch("/sites/:slug", async (c) => {
     return c.json({ deleted: true });
   }
   return c.json(
-    siteJson(db.update(sites).set({ expiresAt }).where(eq(sites.id, row.id)).returning().get()),
+    siteJson(
+      await db.update(sites).set({ expiresAt }).where(eq(sites.id, row.id)).returning().get(),
+    ),
   );
 });
 
 export const sitePublic = new Hono();
 sitePublic.get("/sites/:slug/*", async (c) => {
-  const row = bySlug(c.req.param("slug"));
+  const row = await bySlug(c.req.param("slug"));
   if (!row || isExpired(row.expiresAt)) return c.notFound();
   const url = new URL(c.req.url);
   const parts = url.pathname.split("/");
@@ -192,7 +194,7 @@ sitePublic.get("/sites/:slug/*", async (c) => {
     return c.redirect(`${url.pathname}/${url.search}`, 301);
   if (!info.isFile()) return c.notFound();
   const file = Bun.file(dest);
-  if (file.type.startsWith("text/html")) track(c, "site", row.id, "view");
+  if (file.type.startsWith("text/html")) await track(c, "site", row.id, "view");
   return new Response(file, {
     headers: {
       "Content-Type": file.type || "application/octet-stream",

@@ -28,8 +28,8 @@ const MAX_BYTES = Number.parseInt(process.env.FILE_MAX_BYTES ?? "", 10) || 100 *
 
 type FileShare = typeof schema.files.$inferSelect;
 
-function fileSlugTaken(slug: string, exceptId?: string) {
-  const row = db
+async function fileSlugTaken(slug: string, exceptId?: string) {
+  const row = await db
     .select({ id: schema.files.id })
     .from(schema.files)
     .where(eq(schema.files.slug, slug))
@@ -65,7 +65,7 @@ async function storeFile(
   try {
     await Bun.write(storagePath, file);
     // Another request may have claimed this slug while the upload was being written.
-    saved = db
+    saved = await db
       .insert(schema.files)
       .values({ id, slug, filename, description, mime, size: file.size, storagePath, expiresAt })
       .onConflictDoNothing({ target: schema.files.slug })
@@ -87,18 +87,18 @@ const slugSchema = z
   .optional()
   .or(z.literal(""));
 
-filesAdmin.get("/files", (c) => {
+filesAdmin.get("/files", async (c) => {
   const pq = readPageQuery(c);
   const {
     total,
     rows: all,
     error,
-  } = sharePage(pq, "files", (ids) =>
+  } = await sharePage(pq, "files", (ids) =>
     db.select().from(schema.files).where(inArray(schema.files.id, ids)).all(),
   );
   const now = new Date();
   const ids = all.map((f) => f.id);
-  const stats = eventStatsForKind("file", ids, now);
+  const stats = await eventStatsForKind("file", ids, now);
 
   const rows: FileRow[] = all.map((f) => {
     const eventStats = stats.get(f.id);
@@ -126,13 +126,14 @@ filesAdmin.post("/files", async (c) => {
   if (!(file instanceof File) || file.size === 0) return c.text("No file", 400);
   const slugInput = slugSchema.safeParse(form.slug);
   if (!slugInput.success) return c.text("Invalid slug", 400);
-  if (slugInput.data && fileSlugTaken(slugInput.data)) return c.text("Slug is already taken", 409);
+  if (slugInput.data && (await fileSlugTaken(slugInput.data)))
+    return c.text("Slug is already taken", 409);
   const description = form.description ?? "";
   if (typeof description !== "string" || description.length > 500)
     return c.text("Invalid description", 400);
   const saved = await storeFile(
     file,
-    slugInput.data || freeSlug(fileSlugTaken),
+    slugInput.data || (await freeSlug(fileSlugTaken)),
     null,
     description.trim() || null,
   );
@@ -140,17 +141,17 @@ filesAdmin.post("/files", async (c) => {
   return c.redirect("/admin/files");
 });
 
-filesAdmin.get("/files/:id/description", (c) => {
+filesAdmin.get("/files/:id/description", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  const row = await db.select().from(schema.files).where(eq(schema.files.id, id)).get();
   if (!row) return c.notFound();
   c.header("Cache-Control", "no-store");
   return c.json({ description: row.description, status: descriptionStatus(id) });
 });
 
-filesAdmin.post("/files/:id/describe", (c) => {
+filesAdmin.post("/files/:id/describe", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  const row = await db.select().from(schema.files).where(eq(schema.files.id, id)).get();
   if (!row || !canDescribe(row)) return c.notFound();
   enqueueDescription(row, true);
   return c.json({ status: "pending" }, 202);
@@ -161,21 +162,23 @@ filesAdmin.post("/files/:id/description", async (c) => {
   const { description } = await c.req.parseBody();
   if (typeof description !== "string" || description.length > 500)
     return c.text("Invalid description", 400);
-  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  const row = await db.select().from(schema.files).where(eq(schema.files.id, id)).get();
   if (!row) return c.notFound();
   cancelDescription(id);
-  db.update(schema.files)
+  await db
+    .update(schema.files)
     .set({ description: description.trim() || null })
     .where(eq(schema.files.id, id))
     .run();
   return c.redirect("/admin/files");
 });
 
-filesAdmin.post("/files/:id/expire", (c) => {
+filesAdmin.post("/files/:id/expire", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.files).where(eq(schema.files.id, id)).get();
+  const row = await db.select().from(schema.files).where(eq(schema.files.id, id)).get();
   if (!row) return c.notFound();
-  db.update(schema.files)
+  await db
+    .update(schema.files)
     .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.files.id, id))
     .run();
@@ -186,7 +189,7 @@ export const filePublic = new Hono();
 
 filePublic.get("/f/:slug", async (c) => {
   const slug = c.req.param("slug");
-  const row = db
+  const row = await db
     .select()
     .from(schema.files)
     .where(
@@ -199,7 +202,7 @@ filePublic.get("/f/:slug", async (c) => {
   if (!row) return c.notFound();
   const f = Bun.file(row.storagePath);
   if (!(await f.exists())) return c.notFound();
-  track(c, "file", row.id, "download");
+  await track(c, "file", row.id, "download");
   const ascii = row.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
   return new Response(f, {
     headers: {
@@ -243,11 +246,11 @@ function fileJson(f: FileShare) {
   };
 }
 
-const fileBySlug = (slug: string) =>
+const fileBySlug = async (slug: string) =>
   db.select().from(schema.files).where(eq(schema.files.slug, slug)).get();
 
-fileApi.get("/files", (c) => {
-  const rows = db.select().from(schema.files).orderBy(desc(schema.files.createdAt)).all();
+fileApi.get("/files", async (c) => {
+  const rows = await db.select().from(schema.files).orderBy(desc(schema.files.createdAt)).all();
   return c.json(rows.map(fileJson));
 });
 
@@ -271,32 +274,34 @@ fileApi.post("/files", async (c) => {
     return c.json({ error: `${issue?.path.join(".")}: ${issue?.message}` }, 400);
   }
   const { slug, expiresAt } = parsed.data;
-  if (slug && fileSlugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  if (slug && (await fileSlugTaken(slug)))
+    return c.json({ error: `Slug "${slug}" is already taken` }, 409);
 
   const row = await storeFile(
     file,
-    slug ?? freeSlug(fileSlugTaken),
+    slug ?? (await freeSlug(fileSlugTaken)),
     expiresAt ? new Date(expiresAt) : null,
   );
   if (!row) return c.json({ error: "Slug is already taken" }, 409);
-  uploadTags(c, "files", row.id);
+  await uploadTags(c, "files", row.id);
   return c.json(fileJson(row), 201);
 });
 
-fileApi.get("/files/:slug", (c) => {
-  const row = fileBySlug(c.req.param("slug"));
+fileApi.get("/files/:slug", async (c) => {
+  const row = await fileBySlug(c.req.param("slug"));
   return row ? c.json(fileJson(row)) : c.json({ error: "File not found" }, 404);
 });
 
 fileApi.patch("/files/:slug", async (c) => {
-  const row = fileBySlug(c.req.param("slug"));
+  const row = await fileBySlug(c.req.param("slug"));
   if (!row) return c.json({ error: "File not found" }, 404);
   const body = await readJson(c, apiPatch);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? row.slug;
-  if (fileSlugTaken(slug, row.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
-  const updated = db
+  if (await fileSlugTaken(slug, row.id))
+    return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  const updated = await db
     .update(schema.files)
     .set({
       slug,

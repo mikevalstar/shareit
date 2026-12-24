@@ -67,7 +67,11 @@ export function photoUrls(slug: string, photoId: string) {
 
 /* Decodes once, writes the two derived sizes, then keeps the original byte-for-byte.
    Anything sharp can't read (RAW, HEVC-HEIC, junk) throws UnsupportedImage. */
-export async function addPhoto(albumId: string, file: File): Promise<Photo> {
+export async function addPhoto(
+  albumId: string,
+  file: File,
+  connection: Pick<typeof db, "insert"> = db,
+): Promise<Photo> {
   const buf = Buffer.from(await file.arrayBuffer());
   const meta = await sharp(buf)
     .metadata()
@@ -108,7 +112,7 @@ export async function addPhoto(albumId: string, file: File): Promise<Photo> {
 
   const { exif, takenAt } = await readExif(buf);
   const size = meta.autoOrient ?? { width: meta.width ?? 0, height: meta.height ?? 0 };
-  return db
+  return connection
     .insert(schema.photos)
     .values({
       id,
@@ -197,8 +201,8 @@ export const liveAlbum = (slug: string) =>
     .where(and(eq(schema.albums.slug, slug), notExpired(new Date())))
     .get();
 
-export function slugTaken(slug: string, exceptId?: string) {
-  const row = albumBySlug(slug);
+export async function slugTaken(slug: string, exceptId?: string) {
+  const row = await albumBySlug(slug);
   return !!row && row.id !== exceptId;
 }
 
@@ -221,11 +225,11 @@ export function loadPhotos(albumId: string, limit = -1) {
 }
 
 /* Count and bytes for each album in a list. */
-export function albumSummaries(albumIds: string[]) {
+export async function albumSummaries(albumIds: string[]) {
   const out = new Map<string, { count: number; bytes: number }>();
   if (albumIds.length === 0) return out;
   const p = schema.photos;
-  const totals = db
+  const totals = await db
     .select({ albumId: p.albumId, n: sql<number>`count(*)`, bytes: sql<number>`sum(${p.size})` })
     .from(p)
     .where(inArray(p.albumId, albumIds))
@@ -244,15 +248,16 @@ export function albumSummaries(albumIds: string[]) {
 // ─── Writes ─────────────────────────────────────────────────────────────────
 
 /* ids must be exactly the album's photos; null goes back to capture order. */
-export function setOrder(albumId: string, ids: string[] | null): string | null {
+export async function setOrder(albumId: string, ids: string[] | null): Promise<string | null> {
   if (ids === null) {
-    db.update(schema.photos)
+    await db
+      .update(schema.photos)
       .set({ position: null })
       .where(eq(schema.photos.albumId, albumId))
       .run();
     return null;
   }
-  const current = new Set(loadPhotos(albumId).map((p) => p.id));
+  const current = new Set((await loadPhotos(albumId)).map((p) => p.id));
   if (
     ids.length !== current.size ||
     new Set(ids).size !== ids.length ||
@@ -260,28 +265,28 @@ export function setOrder(albumId: string, ids: string[] | null): string | null {
   ) {
     return "order must list every photo in the album exactly once";
   }
-  db.transaction((tx) => {
-    ids.forEach((id, position) => {
-      tx.update(schema.photos).set({ position }).where(eq(schema.photos.id, id)).run();
-    });
+  await db.transaction(async (tx) => {
+    for (const [position, id] of ids.entries()) {
+      await tx.update(schema.photos).set({ position }).where(eq(schema.photos.id, id)).run();
+    }
   });
   return null;
 }
 
 export async function deletePhoto(photo: Photo) {
-  db.delete(schema.photos).where(eq(schema.photos.id, photo.id)).run();
+  await db.delete(schema.photos).where(eq(schema.photos.id, photo.id)).run();
   await rm(photoPaths(photo).dir, { recursive: true, force: true });
 }
 
 export async function deleteAlbum(album: Album) {
-  db.delete(schema.albums).where(eq(schema.albums.id, album.id)).run(); // photos cascade
+  await db.delete(schema.albums).where(eq(schema.albums.id, album.id)).run(); // photos cascade
   await rm(albumDir(album.id), { recursive: true, force: true });
 }
 
 // ─── API shape ──────────────────────────────────────────────────────────────
 
-export function albumJson(album: Album) {
-  const photos = loadPhotos(album.id);
+export async function albumJson(album: Album) {
+  const photos = await loadPhotos(album.id);
   const base = `${siteUrl}/a/${album.slug}`;
   return {
     id: album.id,

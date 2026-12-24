@@ -109,19 +109,19 @@ function parsePollForm(
 const formError = (c: Context, values: PollFormValues, error: string) =>
   c.html(<PollForm values={values} error={error} />, 400);
 
-pollsAdmin.get("/polls", (c) => {
+pollsAdmin.get("/polls", async (c) => {
   const pq = readPageQuery(c);
   const {
     total,
     rows: polls,
     error,
-  } = sharePage(pq, "polls", (ids) =>
+  } = await sharePage(pq, "polls", (ids) =>
     db.select().from(schema.polls).where(inArray(schema.polls.id, ids)).all(),
   );
   const now = new Date();
   const ids = polls.map((p) => p.id);
   const voterCounts = ids.length
-    ? db
+    ? await db
         .select({
           pollId: schema.pollVotes.pollId,
           n: sql<number>`count(distinct ${schema.pollVotes.voterId})`,
@@ -132,7 +132,7 @@ pollsAdmin.get("/polls", (c) => {
         .all()
     : [];
   const votersByPoll = new Map(voterCounts.map((v) => [v.pollId, v.n]));
-  const stats = eventStatsForKind("poll", ids, now);
+  const stats = await eventStatsForKind("poll", ids, now);
 
   const rows: PollRow[] = polls.map((p) => ({
     id: p.id,
@@ -162,15 +162,15 @@ pollsAdmin.post("/new/poll", async (c) => {
   if (!result.ok) return formError(c, result.values, result.error);
   const { poll } = result;
   const slug = poll.slug || newSlug();
-  if (slugTaken(slug)) return formError(c, poll, `/poll/${slug} is already taken`);
+  if (await slugTaken(slug)) return formError(c, poll, `/poll/${slug} is already taken`);
 
-  const saved = savePoll({ ...poll, slug, description: poll.description || null });
+  const saved = await savePoll({ ...poll, slug, description: poll.description || null });
   if ("error" in saved) return formError(c, poll, saved.error);
   return c.redirect(`/poll/${slug}`);
 });
 
-pollsAdmin.get("/polls/:id/edit", (c) => {
-  const poll = db
+pollsAdmin.get("/polls/:id/edit", async (c) => {
+  const poll = await db
     .select()
     .from(schema.polls)
     .where(eq(schema.polls.id, c.req.param("id")))
@@ -185,7 +185,7 @@ pollsAdmin.get("/polls/:id/edit", (c) => {
         slug: poll.slug,
         multi: poll.multi,
         closesAt: poll.closesAt,
-        options: loadOptions(poll.id).map((o) => ({ id: o.id, content: o.content })),
+        options: (await loadOptions(poll.id)).map((o) => ({ id: o.id, content: o.content })),
       }}
     />,
   );
@@ -193,39 +193,41 @@ pollsAdmin.get("/polls/:id/edit", (c) => {
 
 pollsAdmin.post("/polls/:id", async (c) => {
   const id = c.req.param("id");
-  const existing = db.select().from(schema.polls).where(eq(schema.polls.id, id)).get();
+  const existing = await db.select().from(schema.polls).where(eq(schema.polls.id, id)).get();
   if (!existing) return c.notFound();
   const result = parsePollForm(await c.req.parseBody());
   if (!result.ok) return formError(c, { ...result.values, id }, result.error);
   const { poll } = result;
   const slug = poll.slug || existing.slug;
-  if (slugTaken(slug, id)) return formError(c, { ...poll, id }, `/poll/${slug} is already taken`);
+  if (await slugTaken(slug, id))
+    return formError(c, { ...poll, id }, `/poll/${slug} is already taken`);
 
-  const saved = savePoll({ ...poll, slug, description: poll.description || null }, id);
+  const saved = await savePoll({ ...poll, slug, description: poll.description || null }, id);
   if ("error" in saved) return formError(c, { ...poll, id }, saved.error);
   return c.redirect("/admin/polls");
 });
 
-pollsAdmin.post("/polls/:id/close", (c) => {
+pollsAdmin.post("/polls/:id/close", async (c) => {
   const id = c.req.param("id");
-  const poll = db.select().from(schema.polls).where(eq(schema.polls.id, id)).get();
+  const poll = await db.select().from(schema.polls).where(eq(schema.polls.id, id)).get();
   if (!poll) return c.notFound();
   const now = new Date();
-  db.update(schema.polls)
+  await db
+    .update(schema.polls)
     .set({ closesAt: isClosed(poll, now) ? null : now })
     .where(eq(schema.polls.id, id))
     .run();
   return c.redirect("/admin/polls");
 });
 
-pollsAdmin.get("/polls/:id/results", (c) => {
-  const poll = db
+pollsAdmin.get("/polls/:id/results", async (c) => {
+  const poll = await db
     .select()
     .from(schema.polls)
     .where(eq(schema.polls.id, c.req.param("id")))
     .get();
   if (!poll) return c.notFound();
-  const tally = loadTally(poll.id);
+  const tally = await loadTally(poll.id);
   return c.html(
     <PollResults
       id={poll.id}
@@ -233,30 +235,30 @@ pollsAdmin.get("/polls/:id/results", (c) => {
       title={poll.title}
       closesAt={poll.closesAt}
       now={new Date()}
-      options={loadOptions(poll.id).map((o) => ({
+      options={(await loadOptions(poll.id)).map((o) => ({
         id: o.id,
         html: renderInline(o.content),
         count: tally.counts.get(o.id) ?? 0,
       }))}
-      voters={loadVoterRows(poll.id)}
+      voters={await loadVoterRows(poll.id)}
     />,
   );
 });
 
 /* Ranked, every-option image for announcing the winner — admin only, unlike og.png. */
 pollsAdmin.get("/polls/:id/results.png", async (c) => {
-  const poll = db
+  const poll = await db
     .select()
     .from(schema.polls)
     .where(eq(schema.polls.id, c.req.param("id")))
     .get();
   if (!poll) return c.notFound();
   const now = new Date();
-  const tally = loadTally(poll.id);
+  const tally = await loadTally(poll.id);
   const png = await renderPollResults({
     eyebrow: isClosed(poll, now) ? "Final results · ShareIt" : "Results so far · ShareIt",
     title: poll.title,
-    options: loadOptions(poll.id).map((o) => ({
+    options: (await loadOptions(poll.id)).map((o) => ({
       label: plainText(o.content),
       count: tally.counts.get(o.id) ?? 0,
     })),
@@ -273,17 +275,17 @@ pollsAdmin.get("/polls/:id/results.png", async (c) => {
 const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 /* One row per voter, one 0/1 column per option — pivots cleanly in a spreadsheet. */
-pollsAdmin.get("/polls/:id/results.csv", (c) => {
-  const poll = db
+pollsAdmin.get("/polls/:id/results.csv", async (c) => {
+  const poll = await db
     .select()
     .from(schema.polls)
     .where(eq(schema.polls.id, c.req.param("id")))
     .get();
   if (!poll) return c.notFound();
-  const options = loadOptions(poll.id);
+  const options = await loadOptions(poll.id);
   const lines = [
     ["Name", "Voted at", ...options.map((o) => plainText(o.content))],
-    ...loadVoterRows(poll.id).map((v) => [
+    ...(await loadVoterRows(poll.id)).map((v) => [
       v.name,
       v.votedAt.toISOString(),
       ...options.map((o) => (v.optionIds.has(o.id) ? "1" : "0")),
@@ -300,7 +302,7 @@ pollsAdmin.get("/polls/:id/results.csv", (c) => {
 
 export const pollPublic = new Hono();
 
-const bySlug = (slug: string) =>
+const bySlug = async (slug: string) =>
   db.select().from(schema.polls).where(eq(schema.polls.slug, slug)).get();
 
 function cardFooter(poll: Poll, voters: number, now: Date) {
@@ -312,29 +314,32 @@ function cardFooter(poll: Poll, voters: number, now: Date) {
 }
 
 pollPublic.get("/poll/:slug", async (c) => {
-  const poll = bySlug(c.req.param("slug"));
+  const poll = await bySlug(c.req.param("slug"));
   if (!poll) return c.notFound();
   const now = new Date();
-  const options = loadOptions(poll.id);
-  const tally = loadTally(poll.id);
+  const options = await loadOptions(poll.id);
+  const tally = await loadTally(poll.id);
 
   const voterId = getCookie(c, VOTER_COOKIE);
   const voter = voterId
-    ? db.select().from(schema.voters).where(eq(schema.voters.id, voterId)).get()
+    ? await db.select().from(schema.voters).where(eq(schema.voters.id, voterId)).get()
     : undefined;
   const mine = new Set(
     voter
-      ? db
-          .select({ optionId: schema.pollVotes.optionId })
-          .from(schema.pollVotes)
-          .where(and(eq(schema.pollVotes.pollId, poll.id), eq(schema.pollVotes.voterId, voter.id)))
-          .all()
-          .map((v) => v.optionId)
+      ? (
+          await db
+            .select({ optionId: schema.pollVotes.optionId })
+            .from(schema.pollVotes)
+            .where(
+              and(eq(schema.pollVotes.pollId, poll.id), eq(schema.pollVotes.voterId, voter.id)),
+            )
+            .all()
+        ).map((v) => v.optionId)
       : [],
   );
   if (voter) writeVoterCookie(c, voter.id);
 
-  track(c, "poll", poll.id, "view");
+  await track(c, "poll", poll.id, "view");
   const authed = await isAuthed(c);
   const url = fullUrl("poll", poll.slug);
   const description = poll.description
@@ -375,7 +380,7 @@ pollPublic.get("/poll/:slug", async (c) => {
 });
 
 pollPublic.post("/poll/:slug", async (c) => {
-  const poll = bySlug(c.req.param("slug"));
+  const poll = await bySlug(c.req.param("slug"));
   if (!poll) return c.notFound();
   if (isClosed(poll, new Date())) return c.text("This poll is closed", 403);
 
@@ -384,53 +389,56 @@ pollPublic.post("/poll/:slug", async (c) => {
   if (!name) return c.text("Name is required", 400);
 
   const picked = [form.option ?? []].flat().filter((v): v is string => typeof v === "string");
-  const valid = new Set(loadOptions(poll.id).map((o) => o.id));
+  const valid = new Set((await loadOptions(poll.id)).map((o) => o.id));
   const optionIds = [...new Set(picked)].filter((id) => valid.has(id));
   if (!poll.multi && optionIds.length > 1) return c.text("Pick only one option", 400);
 
   const cookieId = getCookie(c, VOTER_COOKIE);
   const known = cookieId
-    ? db.select().from(schema.voters).where(eq(schema.voters.id, cookieId)).get()
+    ? await db.select().from(schema.voters).where(eq(schema.voters.id, cookieId)).get()
     : undefined;
   const voterId = known?.id ?? newId();
 
-  db.transaction((tx) => {
+  await db.transaction(async (tx) => {
     if (known) {
-      tx.update(schema.voters).set({ name }).where(eq(schema.voters.id, voterId)).run();
+      await tx.update(schema.voters).set({ name }).where(eq(schema.voters.id, voterId)).run();
     } else {
-      tx.insert(schema.voters).values({ id: voterId, name }).run();
+      await tx.insert(schema.voters).values({ id: voterId, name }).run();
     }
     // A vote replaces the voter's previous picks; submitting none withdraws the vote.
-    tx.delete(schema.pollVotes)
+    await tx
+      .delete(schema.pollVotes)
       .where(and(eq(schema.pollVotes.pollId, poll.id), eq(schema.pollVotes.voterId, voterId)))
       .run();
-    for (const optionId of optionIds) {
-      tx.insert(schema.pollVotes).values({ pollId: poll.id, optionId, voterId }).run();
-    }
+    if (optionIds.length)
+      await tx
+        .insert(schema.pollVotes)
+        .values(optionIds.map((optionId) => ({ pollId: poll.id, optionId, voterId })))
+        .run();
   });
 
   writeVoterCookie(c, voterId);
-  track(c, "poll", poll.id, "vote");
+  await track(c, "poll", poll.id, "vote");
   return c.redirect(`/poll/${poll.slug}?voted=1`, 303);
 });
 
 /* Live-update feed for the public page. Same numbers the page already shows,
    and deliberately not tracked — polling it every 30s would swamp the view count. */
-pollPublic.get("/poll/:slug/tally.json", (c) => {
-  const poll = bySlug(c.req.param("slug"));
+pollPublic.get("/poll/:slug/tally.json", async (c) => {
+  const poll = await bySlug(c.req.param("slug"));
   if (!poll) return c.json({ error: "Poll not found" }, 404);
-  const tally = loadTally(poll.id);
+  const tally = await loadTally(poll.id);
   c.header("Cache-Control", "no-store");
   return c.json({ voters: tally.voters, counts: Object.fromEntries(tally.counts) });
 });
 
 pollPublic.get("/poll/:slug/og.png", async (c) => {
-  const poll = bySlug(c.req.param("slug"));
+  const poll = await bySlug(c.req.param("slug"));
   if (!poll) return c.notFound();
-  const tally = loadTally(poll.id);
+  const tally = await loadTally(poll.id);
   const png = await renderPollCard({
     title: poll.title,
-    options: loadOptions(poll.id).map((o) => ({
+    options: (await loadOptions(poll.id)).map((o) => ({
       label: plainText(o.content),
       count: tally.counts.get(o.id) ?? 0,
     })),
@@ -468,8 +476,8 @@ const apiPatch = apiFields.partial();
 const toDate = (iso: string | null | undefined) => (iso ? new Date(iso) : null);
 const cleanDescription = (d: string | null | undefined) => d?.trim() || null;
 
-function pollJson(poll: Poll) {
-  const tally = loadTally(poll.id);
+async function pollJson(poll: Poll) {
+  const tally = await loadTally(poll.id);
   return {
     id: poll.id,
     slug: poll.slug,
@@ -481,12 +489,12 @@ function pollJson(poll: Poll) {
     url: fullUrl("poll", poll.slug),
     apiUrl: `${siteUrl}/api/polls/${poll.slug}`,
     voterCount: tally.voters,
-    options: loadOptions(poll.id).map((o) => ({
+    options: (await loadOptions(poll.id)).map((o) => ({
       id: o.id,
       content: o.content,
       votes: tally.counts.get(o.id) ?? 0,
     })),
-    voters: loadVoterRows(poll.id).map((v) => ({
+    voters: (await loadVoterRows(poll.id)).map((v) => ({
       name: v.name,
       optionIds: [...v.optionIds],
       votedAt: v.votedAt.toISOString(),
@@ -494,9 +502,9 @@ function pollJson(poll: Poll) {
   };
 }
 
-pollApi.get("/polls", (c) => {
+pollApi.get("/polls", async (c) => {
   const now = new Date();
-  const polls = db.select().from(schema.polls).orderBy(desc(schema.polls.createdAt)).all();
+  const polls = await db.select().from(schema.polls).orderBy(desc(schema.polls.createdAt)).all();
   return c.json(
     polls.map((p) => ({
       slug: p.slug,
@@ -514,9 +522,9 @@ pollApi.post("/polls", async (c) => {
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? newSlug();
-  if (slugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  if (await slugTaken(slug)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
 
-  const saved = savePoll({
+  const saved = await savePoll({
     title: d.title,
     description: cleanDescription(d.description),
     slug,
@@ -525,37 +533,39 @@ pollApi.post("/polls", async (c) => {
     options: d.options,
   });
   if ("error" in saved) return c.json(saved, 400);
-  const poll = db.select().from(schema.polls).where(eq(schema.polls.id, saved.id)).get();
-  uploadTags(c, "polls", saved.id);
-  return poll ? c.json(pollJson(poll), 201) : c.json({ error: "Poll vanished" }, 500);
+  const poll = await db.select().from(schema.polls).where(eq(schema.polls.id, saved.id)).get();
+  await uploadTags(c, "polls", saved.id);
+  return poll ? c.json(await pollJson(poll), 201) : c.json({ error: "Poll vanished" }, 500);
 });
 
-pollApi.get("/polls/:slug", (c) => {
-  const poll = bySlug(c.req.param("slug"));
-  return poll ? c.json(pollJson(poll)) : c.json({ error: "Poll not found" }, 404);
+pollApi.get("/polls/:slug", async (c) => {
+  const poll = await bySlug(c.req.param("slug"));
+  return poll ? c.json(await pollJson(poll)) : c.json({ error: "Poll not found" }, 404);
 });
 
 pollApi.patch("/polls/:slug", async (c) => {
-  const poll = bySlug(c.req.param("slug"));
+  const poll = await bySlug(c.req.param("slug"));
   if (!poll) return c.json({ error: "Poll not found" }, 404);
   const body = await readJson(c, apiPatch);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? poll.slug;
-  if (slugTaken(slug, poll.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  if (await slugTaken(slug, poll.id))
+    return c.json({ error: `Slug "${slug}" is already taken` }, 409);
 
-  const saved = savePoll(
+  const saved = await savePoll(
     {
       title: d.title ?? poll.title,
       description: d.description === undefined ? poll.description : cleanDescription(d.description),
       slug,
       multi: d.multi ?? poll.multi,
       closesAt: d.closesAt === undefined ? poll.closesAt : toDate(d.closesAt),
-      options: d.options ?? loadOptions(poll.id).map((o) => ({ id: o.id, content: o.content })),
+      options:
+        d.options ?? (await loadOptions(poll.id)).map((o) => ({ id: o.id, content: o.content })),
     },
     poll.id,
   );
   if ("error" in saved) return c.json(saved, 400);
-  const updated = bySlug(slug);
-  return updated ? c.json(pollJson(updated)) : c.json({ error: "Poll vanished" }, 500);
+  const updated = await bySlug(slug);
+  return updated ? c.json(await pollJson(updated)) : c.json({ error: "Poll vanished" }, 500);
 });

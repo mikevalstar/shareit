@@ -49,7 +49,7 @@ const draft = textDraft.extend({ slug: z.string().max(200) });
 export async function suggestSnippet(
   { files, regenerate }: z.infer<typeof snippetContext>,
   signal: AbortSignal,
-  taken: (slug: string) => boolean,
+  taken: (slug: string) => Promise<boolean>,
 ) {
   const result = await generateDraft(
     draft,
@@ -68,7 +68,7 @@ export async function suggestSnippet(
   for (let i = 1; i <= 20; i++) {
     const suffix = i === 1 ? "" : `-${i}`;
     const slug = base.slice(0, 40 - suffix.length).replace(/-$/, "") + suffix;
-    if (!taken(slug)) return { ...result, slug };
+    if (!(await taken(slug))) return { ...result, slug };
   }
-  return { ...result, slug: freeSlug(taken) };
+  return { ...result, slug: await freeSlug(taken) };
 }

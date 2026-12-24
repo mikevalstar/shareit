@@ -5,7 +5,7 @@ import { loadPhotos, photoPaths } from "./photos";
 import { textThumbnail } from "./text-thumbnail";
 
 async function albumThumbnail(id: string) {
-  const photos = loadPhotos(id, 3);
+  const photos = await loadPhotos(id, 3);
   if (!photos.length) return null;
   const split = photos.length === 3 ? 244 : 190;
   const panels = await Promise.all(

@@ -26,13 +26,13 @@ tagsApi.use("/tags/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();
 });
-tagsApi.get("/tags", (c) => c.json(catalog()));
+tagsApi.get("/tags", async (c) => c.json(await catalog()));
 tagsApi.post("/tags", async (c) => {
   const name = tagName.safeParse(
     (await c.req.json<Record<string, unknown>>().catch(() => null))?.name,
   );
   if (!name.success) return c.json({ error: "Invalid tag name" }, 400);
-  db.run(sql`insert or ignore into tags(name) values(${name.data})`);
+  await db.run(sql`insert or ignore into tags(name) values(${name.data})`);
   return c.json({ name: name.data });
 });
 tagsApi.on(["GET", "POST"], "/tags/:kind/:slug", async (c) => {
@@ -43,12 +43,12 @@ tagsApi.on(["GET", "POST"], "/tags/:kind/:slug", async (c) => {
       ? tagList.safeParse((await c.req.json<Record<string, unknown>>().catch(() => null))?.tags)
       : null;
   if (names && !names.success) return c.json({ error: "Invalid tags" }, 400);
-  const row = db.all<Resource>(
-    sql`select * from ${resources} where kind=${kind} and slug=${slug}`,
+  const row = (
+    await db.all<Resource>(sql`select * from ${resources} where kind=${kind} and slug=${slug}`)
   )[0];
   if (!row) return c.json({ error: "Share not found" }, 404);
-  if (names) assign(kind, row.id, names.data, "agent");
-  return c.json({ tags: assigned(kind, row.id) });
+  if (names) await assign(kind, row.id, names.data, "agent");
+  return c.json({ tags: await assigned(kind, row.id) });
 });
 
 export const tagsAdmin = new Hono();
@@ -58,10 +58,10 @@ tagsAdmin.get("/tags/icons", (c) => {
   if (!Number.isSafeInteger(page) || page < 0) return c.text("Invalid page.", 400);
   return c.html(<IconChoices query={c.req.query("q") ?? ""} page={page} />);
 });
-tagsAdmin.get("/tags", (c) => {
+tagsAdmin.get("/tags", async (c) => {
   c.header("Cache-Control", "private, no-store");
-  const all = library();
-  const sections = groups();
+  const all = await library();
+  const sections = await groups();
   const selected = all.find((t) => t.name === c.req.query("tag"));
   const filter = c.req.query("group");
   const group = sections.find((g) => String(g.id) === filter);
@@ -69,7 +69,7 @@ tagsAdmin.get("/tags", (c) => {
   if (items !== undefined) {
     const tag = all.find((t) => t.name === items);
     if (!tag && (items || (!group && filter !== "0"))) return c.notFound();
-    const rows = db.all<Resource & { albumSlug: string }>(sql`
+    const rows = await db.all<Resource & { albumSlug: string }>(sql`
       select r.*,a.slug albumSlug from ${resources} r
       left join photos p on r.kind='photos' and p.id=r.id left join albums a on a.id=p.album_id
       where exists(select 1 from resource_tags rt join tags t on t.name=rt.tag
@@ -82,7 +82,7 @@ tagsAdmin.get("/tags", (c) => {
       </Layout>,
     );
   }
-  const counts = db.all<{ id: number; total: number }>(sql`
+  const counts = await db.all<{ id: number; total: number }>(sql`
     select coalesce(group_id,0) id, count(*) total from (
       select distinct group_id,kind,resource from resource_tags join tags on tag=name
       where source!='dismissed'
@@ -103,14 +103,14 @@ tagsAdmin.get("/tags", (c) => {
 tagsAdmin.post("/tags/groups", async (c) => {
   const f = await c.req.parseBody();
   if (!validIcon(f.icon)) return c.text("Unknown icon.", 400);
-  const list = groups();
+  const list = await groups();
   const group = list.find((g) => String(g.id) === f.id);
   const icon = f.icon || group?.icon || "folder";
   if (f.id && !group) return c.text("Group no longer exists.", 400);
   if (f.action !== "save" && !(group && f.action === "delete"))
     return c.text("Invalid group action.", 400);
   if (group && f.action === "delete") {
-    db.run(sql`delete from tag_groups where id=${group.id}`);
+    await db.run(sql`delete from tag_groups where id=${group.id}`);
   } else {
     const name = typeof f.name === "string" ? f.name.trim() : "";
     const color = typeof f.color === "string" ? f.color : "";
@@ -125,18 +125,21 @@ tagsAdmin.post("/tags/groups", async (c) => {
     const position = Number(f.position);
     if (!Number.isInteger(position) || position < 0 || position > order.length)
       return c.text("Invalid position.", 400);
-    db.transaction(() => {
+    await db.transaction(async (tx) => {
       if (group)
-        db.run(
+        await tx.run(
           sql`update tag_groups set name=${name},icon=${icon},color=${color} where id=${group.id}`,
         );
       const id =
         group?.id ??
-        db.all<{ id: number }>(
-          sql`insert into tag_groups(name,icon,color,position) values(${name},${icon},${color},${position}) returning id`,
+        (
+          await tx.all<{ id: number }>(
+            sql`insert into tag_groups(name,icon,color,position) values(${name},${icon},${color},${position}) returning id`,
+          )
         )[0]!.id;
       order.splice(position, 0, id);
-      order.forEach((id, i) => db.run(sql`update tag_groups set position=${i} where id=${id}`));
+      for (const [i, id] of order.entries())
+        await tx.run(sql`update tag_groups set position=${i} where id=${id}`);
     });
   }
   return c.redirect("/admin/tags");
@@ -149,39 +152,39 @@ tagsAdmin.post("/tags", async (c) => {
   if (!validIcon(f.icon)) return c.text("Unknown icon.", 400);
   const old = typeof f.tag === "string" ? f.tag : "";
   if (action === "favorite") {
-    db.run(sql`update tags set favorite=not favorite where name=${old}`);
+    await db.run(sql`update tags set favorite=not favorite where name=${old}`);
     return c.redirect(home);
   }
   const groupId = Number(f.groupId ?? 0);
-  if (groupId !== 0 && !groups().some((g) => g.id === groupId))
+  if (groupId !== 0 && !(await groups()).some((g) => g.id === groupId))
     return c.text("Choose an existing group.", 400);
   if (action === "move") {
     const names = Array.isArray(f["tags[]"]) ? f["tags[]"] : [f["tags[]"]];
     if (!names.every((n) => typeof n === "string")) return c.text("Select tags first.", 400);
-    db.run(sql`update tags set group_id=${groupId || null} where name in ${names}`);
+    await db.run(sql`update tags set group_id=${groupId || null} where name in ${names}`);
     return c.redirect(home);
   }
-  if (action === "delete") db.run(sql`delete from tags where name=${old}`);
+  if (action === "delete") await db.run(sql`delete from tags where name=${old}`);
   else {
     const parsed = tagName.safeParse(f.name);
     if (!parsed.success) return c.text("Enter a tag name.", 400);
     const name = parsed.data;
-    const exists = db.get(sql`select name from tags where name=${name}`);
+    const [exists] = await db.all(sql`select name from tags where name=${name}`);
     if (action === "create" && !exists)
-      db.run(
+      await db.run(
         sql`insert into tags(name,icon,group_id) values(${name},${f.icon || null},${groupId || null})`,
       );
     else if (action === "save" && (!exists || name === old))
-      db.run(
+      await db.run(
         sql`update tags set name=${name},icon=${f.icon || null},group_id=${groupId || null} where name=${old}`,
       );
     else if (action === "rename" && !exists)
-      db.run(sql`update tags set name=${name} where name=${old}`);
+      await db.run(sql`update tags set name=${name} where name=${old}`);
     else if (action === "merge" && exists && old !== name)
-      db.transaction(() => {
-        db.run(sql`insert into resource_tags(kind,resource,tag,source) select kind,resource,${name},source from resource_tags where tag=${old}
+      await db.transaction(async (tx) => {
+        await tx.run(sql`insert into resource_tags(kind,resource,tag,source) select kind,resource,${name},source from resource_tags where tag=${old}
  on conflict(kind,resource,tag) do update set source=excluded.source where (source='auto' and excluded.source!='auto') or (source='agent' and excluded.source='manual') or (source='dismissed' and excluded.source='manual')`);
-        db.run(sql`delete from tags where name=${old}`);
+        await tx.run(sql`delete from tags where name=${old}`);
       });
     else return c.text("Rename to an unused name or merge into another existing tag.", 400);
     if (action === "save" || action === "create") return c.redirect(home);
@@ -193,9 +196,10 @@ tagsAdmin.post("/tags", async (c) => {
 tagsAdmin.post("/settings/auto-tags", async (c) => {
   if (process.env.AUTO_TAGS === "off") return c.text("Auto-tagging disabled", 400);
   const { action } = await c.req.parseBody();
-  if (action === "retry") db.run(sql`update tag_jobs set status='pending' where status='failed'`);
+  if (action === "retry")
+    await db.run(sql`update tag_jobs set status='pending' where status='failed'`);
   else if (action === "backfill")
-    db.run(
+    await db.run(
       sql`insert or ignore into tag_jobs(kind,resource) select kind,id from ${resources} r where not restricted and not exists(select 1 from resource_tags t where t.kind=r.kind and t.resource=r.id and source!='dismissed')`,
     );
   else return c.text("Invalid action", 400);
@@ -206,27 +210,31 @@ tagsAdmin.on(["GET", "POST"], "/item-tags/:kind/:id", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const { kind, id } = c.req.param();
   const f = c.req.method === "POST" ? await c.req.parseBody() : null;
-  const row = db.all<Resource>(sql`select * from ${resources} where kind=${kind} and id=${id}`)[0];
+  const row = (
+    await db.all<Resource>(sql`select * from ${resources} where kind=${kind} and id=${id}`)
+  )[0];
   if (!row) return c.text("Item no longer available.", 404);
   if (f) {
     const action = f.action;
     if (typeof f.remove === "string")
-      db.run(
+      await db.run(
         sql`update resource_tags set source='dismissed' where kind=${kind} and resource=${id} and tag=${f.remove}`,
       );
     else if (action === "queue" && !row.restricted && process.env.AUTO_TAGS !== "off")
-      db.run(sql`insert or replace into tag_jobs(kind,resource) values(${kind},${id})`);
+      await db.run(sql`insert or replace into tag_jobs(kind,resource) values(${kind},${id})`);
     else if (action === "add") {
       const name = tagName.safeParse(f.name);
       if (!name.success) return c.text("Enter a tag name.", 400);
-      assign(kind, id, [name.data], "manual");
+      await assign(kind, id, [name.data], "manual");
     } else if (action !== "refresh") return c.text("Invalid action", 400);
   }
-  const all = library();
+  const all = await library();
   const byName = new Map(all.map((t) => [t.name, t.resolvedIcon]));
-  const tags = assigned(kind, id).map((t) => ({ ...t, icon: byName.get(t.tag) ?? null }));
-  const job = db.all<{ status: string }>(
-    sql`select status from tag_jobs where kind=${kind} and resource=${id}`,
+  const tags = (await assigned(kind, id)).map((t) => ({ ...t, icon: byName.get(t.tag) ?? null }));
+  const job = (
+    await db.all<{ status: string }>(
+      sql`select status from tag_jobs where kind=${kind} and resource=${id}`,
+    )
   )[0];
   return c.html(
     <>
@@ -263,7 +271,10 @@ tagsAdmin.on(["GET", "POST"], "/item-tags/:kind/:id", async (c) => {
           </button>
         ))}
       </form>
-      <TagPicker all={all.filter((t) => !tags.some((a) => a.tag === t.name))} sections={groups()} />
+      <TagPicker
+        all={all.filter((t) => !tags.some((a) => a.tag === t.name))}
+        sections={await groups()}
+      />
       {!row.restricted && process.env.AUTO_TAGS !== "off" && (
         <form class="flex items-center gap-2 border-t border-border pt-3">
           {job?.status === "pending" ? (

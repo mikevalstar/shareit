@@ -42,7 +42,7 @@ function filterHref(filters: VisitorFilters) {
 type Share = { kind: keyof typeof shareKinds; resource: string; label: string };
 
 export const Visitors: FC<
-  ReturnType<typeof loadVisitors> & { filters: VisitorFilters; shares: Share[]; now: Date }
+  Awaited<ReturnType<typeof loadVisitors>> & { filters: VisitorFilters; shares: Share[]; now: Date }
 > = ({ places, recent, totals, filters, shares, now }) => (
   <Layout title="Visitors" authed active="dashboard">
     <PageHero

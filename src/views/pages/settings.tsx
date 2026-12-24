@@ -24,10 +24,10 @@ const PUSH_WORKER = await staticUrl("inbox-worker.js", "/admin");
 const PUSH_SCRIPT = await staticUrl("inbox-push.js");
 const STATUS_SCRIPT = await staticUrl("ollama-status.js");
 
-export const Settings: FC<{ shareKey: string; queue: { pending: number; failed: number } }> = ({
-  shareKey,
-  queue,
-}) => (
+export const Settings: FC<{
+  shareKey: string;
+  queue: { pending: number; failed: number };
+}> = async ({ shareKey, queue }) => (
   <Layout title="Settings" authed active="settings">
     <PageHero title="Settings" />
     <CreateBar>
@@ -43,7 +43,7 @@ export const Settings: FC<{ shareKey: string; queue: { pending: number; failed: 
           size="sm"
           disabled
           data-worker={PUSH_WORKER}
-          data-key={pushKeys().publicKey}
+          data-key={(await pushKeys()).publicKey}
         >
           Enable notifications
         </Button>

@@ -43,8 +43,9 @@ function visitorLocation(c: Context) {
   };
 }
 
-export function track(c: Context, kind: EventKind, resourceId: string, action: string) {
-  db.insert(schema.events)
+export async function track(c: Context, kind: EventKind, resourceId: string, action: string) {
+  await db
+    .insert(schema.events)
     .values({
       kind,
       resourceId,

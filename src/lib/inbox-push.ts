@@ -6,31 +6,38 @@ import { siteUrl } from "./config";
 const { settings } = schema;
 const prefix = "inbox-push:";
 
-export function pushKeys(): VapidKeys {
+export async function pushKeys(): Promise<VapidKeys> {
   const key = "inbox-vapid";
-  const saved = db.select().from(settings).where(eq(settings.key, key)).get();
+  const saved = await db.select().from(settings).where(eq(settings.key, key)).get();
   if (saved) return JSON.parse(saved.value);
   const keys = generateVAPIDKeys();
-  db.insert(settings)
+  const inserted = await db
+    .insert(settings)
     .values({ key, value: JSON.stringify(keys) })
-    .run();
-  return keys;
+    .onConflictDoNothing()
+    .returning()
+    .get();
+  if (inserted) return keys;
+  const winner = await db.select().from(settings).where(eq(settings.key, key)).get();
+  if (!winner) throw new Error("Inbox push keys unavailable");
+  return JSON.parse(winner.value);
 }
 
-export function setInboxPush(endpoint: string, enabled: boolean) {
+export async function setInboxPush(endpoint: string, enabled: boolean) {
   const key = prefix + endpoint;
-  if (enabled) db.insert(settings).values({ key, value: endpoint }).onConflictDoNothing().run();
-  else db.delete(settings).where(eq(settings.key, key)).run();
+  if (enabled)
+    await db.insert(settings).values({ key, value: endpoint }).onConflictDoNothing().run();
+  else await db.delete(settings).where(eq(settings.key, key)).run();
 }
 
 export async function notifyInbox() {
-  const devices = db
+  const devices = await db
     .select()
     .from(settings)
     .where(like(settings.key, prefix + "%"))
     .all();
   if (!devices.length) return;
-  const { publicKey, privateKey } = pushKeys();
+  const { publicKey, privateKey } = await pushKeys();
   const subject = siteUrl.startsWith("https://") ? siteUrl : "mailto:admin@localhost";
   await Promise.all(
     devices.map(async ({ value: endpoint }) => {
@@ -49,7 +56,7 @@ export async function notifyInbox() {
           redirect: "error",
           signal: AbortSignal.timeout(10000),
         });
-        if (response.status === 404 || response.status === 410) setInboxPush(endpoint, false);
+        if (response.status === 404 || response.status === 410) await setInboxPush(endpoint, false);
         else if (!response.ok) console.warn("Inbox push rejected", response.status);
       } catch {
         console.warn("Inbox push failed");

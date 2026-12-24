@@ -79,8 +79,8 @@ async function render(html: Buffer, root?: string) {
   }
 }
 
-function siteRoot(id: string) {
-  const row = db.select().from(schema.sites).where(eq(schema.sites.id, id)).get();
+async function siteRoot(id: string) {
+  const row = await db.select().from(schema.sites).where(eq(schema.sites.id, id)).get();
   return row && !isExpired(row.expiresAt) ? siteDir(row.deploymentId ?? row.id) : null;
 }
 
@@ -95,7 +95,7 @@ export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<
   let html: Buffer;
   let revision: string;
   if (kind === "site") {
-    const dir = siteRoot(id);
+    const dir = await siteRoot(id);
     if (!dir) return null;
     if (previous?.revision === dir) return previous.image;
     revision = root = dir;
@@ -103,14 +103,14 @@ export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<
     if (index.size > 8 * 1024 * 1024) return null;
     html = Buffer.from(await index.arrayBuffer());
   } else {
-    const row = plan(id);
+    const row = await plan(id);
     if (!row) return null;
     if (row.passwordHash) {
       cache.delete(key);
       return sharp(lock).webp().toBuffer();
     }
     html = Buffer.from(await Bun.file(row.storagePath).arrayBuffer());
-    const current = plan(id);
+    const current = await plan(id);
     if (!current || current.passwordHash) return null;
     // SQLite timestamps are only accurate to a second. A fast second PUT must invalidate.
     revision = new Bun.CryptoHasher("sha256").update(html).digest("hex");
@@ -118,9 +118,9 @@ export async function htmlThumbnail(kind: "site" | "plan", id: string): Promise<
   }
   const image = await render(html, root);
   if (kind === "site") {
-    if (siteRoot(id) !== root) return null;
+    if ((await siteRoot(id)) !== root) return null;
   } else {
-    const latest = plan(id);
+    const latest = await plan(id);
     if (!latest || latest.passwordHash) return null;
   }
   if (cache.size >= 128) cache.delete(cache.keys().next().value!);

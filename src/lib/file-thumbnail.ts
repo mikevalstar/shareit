@@ -76,7 +76,7 @@ function fileCard(filename: string, size: number) {
 
 export async function fileThumbnail(kind: "file" | "inbox", id: string): Promise<Buffer | null> {
   const table = kind === "file" ? schema.files : schema.inbox;
-  const row = db
+  const row = await db
     .select({ filename: table.filename, storagePath: table.storagePath, size: table.size })
     .from(table)
     .where(eq(table.id, id))

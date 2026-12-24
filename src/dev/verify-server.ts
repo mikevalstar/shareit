@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { join } from "node:path";
 import { ticket } from "./preview";
 
@@ -15,8 +15,10 @@ const server = Bun.serve<unknown>({
 const origin = server.url.origin;
 process.env.PORT = String(server.port);
 process.env.PUBLIC_URL = origin;
+delete process.env.TURSO_DB_URL;
+delete process.env.TURSO_DB_TOKEN;
 const { db } = await import("@/db");
-migrate(db, { migrationsFolder: join(import.meta.dir, "../../drizzle") });
+await migrate(db, { migrationsFolder: join(import.meta.dir, "../../drizzle") });
 const app = (await import("@/index")).default;
 const dev = (await import("./server")).default;
 const valid = ticket(process.env.WORKTREE_PASSWORD!, "/admin/albums");

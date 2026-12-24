@@ -13,15 +13,15 @@ function text(value: string, limit: number) {
   );
 }
 
-function pollCard(id: string) {
-  const poll = db
+async function pollCard(id: string) {
+  const poll = await db
     .select({ title: schema.polls.title })
     .from(schema.polls)
     .where(eq(schema.polls.id, id))
     .get();
   if (!poll) return null;
-  const { counts, voters } = loadTally(id);
-  const top = loadOptions(id)
+  const { counts, voters } = await loadTally(id);
+  const top = (await loadOptions(id))
     .map((o) => ({ content: o.content, votes: counts.get(o.id) ?? 0 }))
     .sort((a, b) => b.votes - a.votes)
     .slice(0, 3);
@@ -43,7 +43,7 @@ function pollCard(id: string) {
 
 async function snippetCard(id: string) {
   const f = schema.snippetFiles;
-  const file = db
+  const file = await db
     .select({
       filename: f.filename,
       language: f.language,

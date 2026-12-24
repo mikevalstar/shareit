@@ -1,5 +1,5 @@
 import { sharePage } from "@/lib/search";
-import { assign, assigned, tagName, tagList, uploadTags } from "@/lib/tags";
+import { assign, tagsForRows, tagName, tagList, uploadTags } from "@/lib/tags";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
@@ -127,7 +127,7 @@ async function readPlanBody(c: Context, creating = false) {
 
 export const planApi = new Hono();
 
-function listPlans(c: Context, filters: { from?: string; to?: string; tag?: string } = {}) {
+async function listPlans(c: Context, filters: { from?: string; to?: string; tag?: string } = {}) {
   const pq = readPageQuery(c);
   const { from, to, tag } = filters;
   const { title, slug, updatedAt } = schema.plans;
@@ -142,12 +142,14 @@ function listPlans(c: Context, filters: { from?: string; to?: string; tag?: stri
     to ? lt(updatedAt, new Date(Date.parse(to) + 86400000)) : undefined,
   );
   const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.plans)
-      .where(where)
-      .get()?.n ?? 0;
-  const all = db
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.plans)
+        .where(where)
+        .get()
+    )?.n ?? 0;
+  const all = await db
     .select()
     .from(schema.plans)
     .where(where)
@@ -170,7 +172,7 @@ const planFilters = z.object({
     .optional(),
 });
 
-planApi.get("/plans", (c) => {
+planApi.get("/plans", async (c) => {
   c.header("Cache-Control", "no-store");
   const filters = planFilters.safeParse(c.req.query());
   if (
@@ -181,7 +183,8 @@ planApi.get("/plans", (c) => {
       { error: "Expected a positive page, a tag or an ordered YYYY-MM-DD date range" },
       400,
     );
-  const { pq, total, all } = listPlans(c, filters.data);
+  const { pq, total, all } = await listPlans(c, filters.data);
+  const labels = await tagsForRows(all);
   return c.json({
     page: pq.page,
     pageSize: pq.limit,
@@ -190,7 +193,7 @@ planApi.get("/plans", (c) => {
       slug,
       title,
       size,
-      tags: assigned("plans", id).map((t) => t.tag),
+      tags: (labels.get("plans:" + id) ?? []).map((t) => t.tag),
       dynamic,
       passwordProtected: !!passwordHash,
       createdAt,
@@ -205,7 +208,7 @@ planApi.get("/plans/:filename", async (c) => {
   c.header("Cache-Control", "no-store");
   const slug = slugFromFilename(c.req.param("filename"));
   if (!slug) return c.json({ error: "Invalid plan filename" }, 400);
-  const row = db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
+  const row = await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
   if (!row || !(await Bun.file(row.storagePath).exists()))
     return c.json({ error: "Plan not found" }, 404);
   c.header("Content-Disposition", `attachment; filename="${slug}.html"`);
@@ -222,7 +225,7 @@ planApi.post("/plans", async (c) => {
     body.options.change ?? { password: null },
   );
   let slug = newPlanSlug();
-  while (db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()) {
+  while (await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()) {
     slug = newPlanSlug();
   }
 
@@ -230,7 +233,8 @@ planApi.post("/plans", async (c) => {
   const storagePath = join(PLAN_DIR, `${slug}.html`);
   await mkdir(PLAN_DIR, { recursive: true });
   await Bun.write(storagePath, body.bytes);
-  db.insert(schema.plans)
+  await db
+    .insert(schema.plans)
     .values({
       id,
       slug,
@@ -244,8 +248,8 @@ planApi.post("/plans", async (c) => {
     })
     .run();
 
-  if (body.options.tags) assign("plans", id, body.options.tags, "agent");
-  uploadTags(c, "plans", id);
+  if (body.options.tags) await assign("plans", id, body.options.tags, "agent");
+  await uploadTags(c, "plans", id);
   const url = fullUrl("plan", slug);
   c.header("Cache-Control", "no-store");
   return c.json(
@@ -266,7 +270,7 @@ planApi.put("/plans/:filename", async (c) => {
   const slug = slugFromFilename(c.req.param("filename"));
   if (!slug) return c.json({ error: "Plan URL must end in a valid .html slug" }, 400);
 
-  const row = db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
+  const row = await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
   if (!row) return c.json({ error: "Plan not found" }, 404);
 
   const body = await readPlanBody(c);
@@ -274,7 +278,8 @@ planApi.put("/plans/:filename", async (c) => {
 
   await mkdir(PLAN_DIR, { recursive: true });
   await Bun.write(row.storagePath, body.bytes);
-  db.update(schema.plans)
+  await db
+    .update(schema.plans)
     .set({
       title: titleFromHtml(body.html, slug),
       size: body.bytes.byteLength,
@@ -301,8 +306,8 @@ planApi.patch("/plans/:filename", async (c) => {
     : { passwordHash: undefined, generatedPassword: undefined };
   const accessChanged = options.dynamic !== undefined || !!options.change;
   const result = !accessChanged
-    ? db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()
-    : db
+    ? await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()
+    : await db
         .update(schema.plans)
         .set({
           passwordHash,
@@ -318,7 +323,7 @@ planApi.patch("/plans/:filename", async (c) => {
         })
         .get();
   if (!result) return c.json({ error: "Plan not found" }, 404);
-  if (options.tags) assign("plans", result.id, options.tags, "agent", true);
+  if (options.tags) await assign("plans", result.id, options.tags, "agent", true);
   if (accessChanged) revokeStreams(result.id);
   c.header("Cache-Control", "no-store");
   return c.json({
@@ -334,18 +339,18 @@ planApi.patch("/plans/:filename", async (c) => {
 export const plansAdmin = new Hono();
 plansAdmin.use("*", requireAuth);
 
-plansAdmin.get("/plans", (c) => {
+plansAdmin.get("/plans", async (c) => {
   c.header("Cache-Control", "no-store");
   const pq = readPageQuery(c);
   const {
     total,
     rows: all,
     error,
-  } = sharePage(pq, "plans", (ids) =>
+  } = await sharePage(pq, "plans", (ids) =>
     db.select().from(schema.plans).where(inArray(schema.plans.id, ids)).all(),
   );
   const now = new Date();
-  const stats = eventStatsForKind(
+  const stats = await eventStatsForKind(
     "plan",
     all.map((plan) => plan.id),
     now,
@@ -375,7 +380,7 @@ plansAdmin.post("/plans/:id/password", async (c) => {
   });
   if (!change.success) return c.text("Use a nonblank password of up to 256 characters.", 400);
   const { passwordHash } = await preparePassword(change.data);
-  const result = db
+  const result = await db
     .update(schema.plans)
     .set({ passwordHash, dataSecret: newId() })
     .where(eq(schema.plans.id, c.req.param("id")))
@@ -388,7 +393,7 @@ plansAdmin.post("/plans/:id/password", async (c) => {
 
 plansAdmin.post("/plans/:id/dynamic", async (c) => {
   const form = await c.req.parseBody();
-  const result = db
+  const result = await db
     .update(schema.plans)
     .set({ dynamic: form.dynamic === "on", dataSecret: newId() })
     .where(eq(schema.plans.id, c.req.param("id")))
@@ -399,8 +404,8 @@ plansAdmin.post("/plans/:id/dynamic", async (c) => {
   return c.redirect("/admin/plans", 303);
 });
 
-plansAdmin.get("/plans/:id/data", (c) => {
-  const plan = db
+plansAdmin.get("/plans/:id/data", async (c) => {
+  const plan = await db
     .select()
     .from(schema.plans)
     .where(eq(schema.plans.id, c.req.param("id")))
@@ -408,7 +413,7 @@ plansAdmin.get("/plans/:id/data", (c) => {
   if (!plan) return c.notFound();
   c.header("Cache-Control", "no-store");
   const pq = readPageQuery(c);
-  const { total, used } = planDocStats(plan.id);
+  const { total, used } = await planDocStats(plan.id);
   const meta = buildPageMeta(`/admin/plans/${plan.id}/data`, pq, total);
   return c.html(
     <PlanData
@@ -416,28 +421,29 @@ plansAdmin.get("/plans/:id/data", (c) => {
       total={total}
       used={used}
       meta={meta}
-      docs={listPlanDocs(plan.id, pq.limit, pq.offset)}
+      docs={await listPlanDocs(plan.id, pq.limit, pq.offset)}
       maxBytes={PLAN_DATA_MAX_BYTES}
     />,
   );
 });
 
-plansAdmin.post("/plans/:id/data/wipe", (c) => {
+plansAdmin.post("/plans/:id/data/wipe", async (c) => {
   const id = c.req.param("id");
-  wipePlanData(id);
+  await wipePlanData(id);
   return c.redirect(`/admin/plans/${id}/data`, 303);
 });
 
 plansAdmin.post("/plans/:id/delete", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.plans).where(eq(schema.plans.id, id)).get();
+  const row = await db.select().from(schema.plans).where(eq(schema.plans.id, id)).get();
   if (!row) return c.notFound();
 
-  db.transaction((tx) => {
-    tx.delete(schema.events)
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(schema.events)
       .where(and(eq(schema.events.kind, "plan"), eq(schema.events.resourceId, row.id)))
       .run();
-    tx.delete(schema.plans).where(eq(schema.plans.id, row.id)).run();
+    await tx.delete(schema.plans).where(eq(schema.plans.id, row.id)).run();
   });
   revokeStreams(id);
   cleanupPlanState(id);
@@ -457,7 +463,7 @@ const guardPlanAccess: MiddlewareHandler = async (c, next) => {
   const limit = unlock ? 12 : 60;
   const count = failures.get(key) ?? 0;
   if (count >= limit || (!count && failures.size >= 10000)) {
-    if (hasShareKey(c.req.header("x-share-key")) && !unlock) return next();
+    if ((await hasShareKey(c.req.header("x-share-key"))) && !unlock) return next();
     return dbFail(
       c,
       new DbError("resource_exhausted", "Too many failed attempts. Try again in a minute."),
@@ -480,7 +486,7 @@ planPublic.on(
   async (c) => {
     const slug = slugFromFilename(c.req.param("filename"));
     if (!slug) return c.notFound();
-    const row = db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
+    const row = await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get();
     if (!row) return c.notFound();
     const path = `/p/${slug}.html`;
     c.header("Cache-Control", "private, no-store");
@@ -496,7 +502,7 @@ planPublic.on(
     const file = Bun.file(row.storagePath);
     if (!(await file.exists())) return c.notFound();
 
-    track(c, "plan", row.id, "view");
+    await track(c, "plan", row.id, "view");
     c.header("Content-Type", "text/html; charset=utf-8");
     c.header("Content-Disposition", `inline; filename="${slug}.html"`);
 
@@ -525,7 +531,7 @@ const dataCors = cors({
 });
 planPublic.use("/p/:slug/api/*", dataCors, guardPlanAccess, async (c, next) => {
   if (c.req.method === "POST") {
-    const plan = dataPlan(c);
+    const plan = await dataPlan(c);
     if (plan.error) return plan.error;
   }
   return next();
@@ -543,14 +549,14 @@ function dbFail(c: Context, error: DbError) {
   return c.json({ error: { code: error.code, message: error.message } }, dbStatus[error.code]);
 }
 
-function dataPlan(c: Context) {
+async function dataPlan(c: Context) {
   c.header("Cache-Control", "no-store");
   const slug = c.req.param("slug") ?? "";
   const auth = c.req.header("authorization");
-  const agent = hasShareKey(c.req.header("x-share-key"));
+  const agent = await hasShareKey(c.req.header("x-share-key"));
   const row =
     (agent || auth) && PLAN_SLUG.test(slug)
-      ? db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()
+      ? await db.select().from(schema.plans).where(eq(schema.plans.slug, slug)).get()
       : undefined;
   const expiry = row?.dynamic && (agent ? Date.now() + 12 * 3600_000 : dataTokenExpiry(row, auth));
   if (!row || !expiry)
@@ -572,7 +578,7 @@ planPublic.post(
   async (c) => {
     const text = await c.req.text();
     // A slow body may still be arriving when an admin revokes access.
-    const plan = dataPlan(c);
+    const plan = await dataPlan(c);
     if (plan.error) return plan.error;
     let raw: unknown;
     try {
@@ -590,7 +596,7 @@ planPublic.post(
     }
     try {
       c.header("Cache-Control", "no-store");
-      return c.json(runDbRequest(plan.row.id, trustedClient(c), request.data));
+      return c.json(await runDbRequest(plan.row.id, trustedClient(c), request.data));
     } catch (error) {
       if (error instanceof DbError) return dbFail(c, error);
       throw error;
@@ -598,8 +604,8 @@ planPublic.post(
   },
 );
 
-planPublic.get("/p/:slug/api/events", (c) => {
-  const plan = dataPlan(c);
+planPublic.get("/p/:slug/api/events", async (c) => {
+  const plan = await dataPlan(c);
   if (plan.error) return plan.error;
   const stream = planStream(plan.row.id, plan.expiry, c.req.raw.signal);
   if (!stream) return dbFail(c, new DbError("resource_exhausted", "Too many event streams"));

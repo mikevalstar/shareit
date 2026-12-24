@@ -24,16 +24,16 @@ export function dayKeys(now: Date, days: number): string[] {
   return keys;
 }
 
-export function eventStatsForKind(
+export async function eventStatsForKind(
   kind: EventKind,
   resourceIds: string[],
   now: Date,
   days = 7,
-): Map<string, EventStats> {
+): Promise<Map<string, EventStats>> {
   if (resourceIds.length === 0) return new Map();
 
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-  const buckets = db
+  const buckets = await db
     .select({
       resourceId: schema.events.resourceId,
       day: dayExpr,
@@ -50,7 +50,7 @@ export function eventStatsForKind(
     .groupBy(schema.events.resourceId, dayExpr)
     .all();
 
-  const totals = db
+  const totals = await db
     .select({ resourceId: schema.events.resourceId, n: sql<number>`count(*)` })
     .from(schema.events)
     .where(and(eq(schema.events.kind, kind), inArray(schema.events.resourceId, resourceIds)))
@@ -78,16 +78,16 @@ export function eventStatsForKind(
   return stats;
 }
 
-export function eventStatsForResources(
+export async function eventStatsForResources(
   resources: ResourceRef[],
   now: Date,
   days = 7,
-): Map<string, EventStats> {
+): Promise<Map<string, EventStats>> {
   if (resources.length === 0) return new Map();
 
   const ids = resources.map((r) => r.id);
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-  const buckets = db
+  const buckets = await db
     .select({
       kind: schema.events.kind,
       resourceId: schema.events.resourceId,
@@ -99,7 +99,7 @@ export function eventStatsForResources(
     .groupBy(schema.events.kind, schema.events.resourceId, dayExpr)
     .all();
 
-  const totals = db
+  const totals = await db
     .select({
       kind: schema.events.kind,
       resourceId: schema.events.resourceId,
@@ -134,9 +134,9 @@ export function eventStatsForResources(
   return stats;
 }
 
-export function eventDayTotals(now: Date, days: number): number[] {
+export async function eventDayTotals(now: Date, days: number): Promise<number[]> {
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-  const totals = db
+  const totals = await db
     .select({ day: dayExpr, n: sql<number>`count(*)` })
     .from(schema.events)
     .where(gte(schema.events.createdAt, since))

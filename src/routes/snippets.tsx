@@ -27,8 +27,8 @@ type SnippetInput = {
   files: SnippetFileInput[];
 };
 
-function snippetSlugTaken(slug: string, exceptId?: string) {
-  const row = db
+async function snippetSlugTaken(slug: string, exceptId?: string) {
+  const row = await db
     .select({ id: schema.snippets.id })
     .from(schema.snippets)
     .where(eq(schema.snippets.slug, slug))
@@ -37,24 +37,25 @@ function snippetSlugTaken(slug: string, exceptId?: string) {
 }
 
 /* Creates the snippet when id is omitted; otherwise rewrites it and replaces its file list. */
-function saveSnippet(input: SnippetInput, id = newId()): string {
+async function saveSnippet(input: SnippetInput, id = newId()) {
   const { files, ...fields } = input;
-  db.transaction((tx) => {
-    tx.insert(schema.snippets)
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(schema.snippets)
       .values({ id, ...fields })
       .onConflictDoUpdate({ target: schema.snippets.id, set: fields })
       .run();
-    tx.delete(schema.snippetFiles).where(eq(schema.snippetFiles.snippetId, id)).run();
-    files.forEach((f, position) => {
-      tx.insert(schema.snippetFiles)
-        .values({ id: newId(), snippetId: id, ...f, position })
+    await tx.delete(schema.snippetFiles).where(eq(schema.snippetFiles.snippetId, id)).run();
+    if (files.length)
+      await tx
+        .insert(schema.snippetFiles)
+        .values(files.map((f, position) => ({ id: newId(), snippetId: id, ...f, position })))
         .run();
-    });
   });
   return id;
 }
 
-const loadSnippetFiles = (snippetId: string) =>
+const loadSnippetFiles = async (snippetId: string) =>
   db
     .select()
     .from(schema.snippetFiles)
@@ -71,20 +72,20 @@ const slugSchema = z
   .optional()
   .or(z.literal(""));
 
-snippetsAdmin.get("/snippets", (c) => {
+snippetsAdmin.get("/snippets", async (c) => {
   const pq = readPageQuery(c);
   const {
     total,
     rows: all,
     error,
-  } = sharePage(pq, "snippets", (ids) =>
+  } = await sharePage(pq, "snippets", (ids) =>
     db.select().from(schema.snippets).where(inArray(schema.snippets.id, ids)).all(),
   );
   const now = new Date();
   const ids = all.map((s) => s.id);
 
   const fileCounts = ids.length
-    ? db
+    ? await db
         .select({
           snippetId: schema.snippetFiles.snippetId,
           n: sql<number>`count(*)`,
@@ -96,7 +97,7 @@ snippetsAdmin.get("/snippets", (c) => {
     : [];
   const countBySnippet = new Map(fileCounts.map((f) => [f.snippetId, f.n]));
 
-  const stats = eventStatsForKind("snippet", ids, now);
+  const stats = await eventStatsForKind("snippet", ids, now);
 
   const rows: SnippetRow[] = all.map((s) => {
     const eventStats = stats.get(s.id);
@@ -157,9 +158,9 @@ snippetsAdmin.post("/new/snippet", async (c) => {
   }
   if (entries.length === 0) return c.text("Need at least one file with content", 400);
 
-  const slug = slugCheck.data || freeSlug(snippetSlugTaken);
-  if (snippetSlugTaken(slug)) return c.text("Slug is already taken", 409);
-  saveSnippet({
+  const slug = slugCheck.data || (await freeSlug(snippetSlugTaken));
+  if (await snippetSlugTaken(slug)) return c.text("Slug is already taken", 409);
+  await saveSnippet({
     slug,
     title: title || null,
     description: description || null,
@@ -169,11 +170,12 @@ snippetsAdmin.post("/new/snippet", async (c) => {
   return c.redirect(`/s/${slug}`);
 });
 
-snippetsAdmin.post("/snippets/:id/expire", (c) => {
+snippetsAdmin.post("/snippets/:id/expire", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.snippets).where(eq(schema.snippets.id, id)).get();
+  const row = await db.select().from(schema.snippets).where(eq(schema.snippets.id, id)).get();
   if (!row) return c.notFound();
-  db.update(schema.snippets)
+  await db
+    .update(schema.snippets)
     .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.snippets.id, id))
     .run();
@@ -182,7 +184,7 @@ snippetsAdmin.post("/snippets/:id/expire", (c) => {
 
 export const snippetPublic = new Hono();
 
-function liveSnippet(slug: string) {
+async function liveSnippet(slug: string) {
   return db
     .select()
     .from(schema.snippets)
@@ -196,24 +198,26 @@ function liveSnippet(slug: string) {
 }
 
 snippetPublic.get("/s/:slug/og.png", async (c) => {
-  const snip = liveSnippet(c.req.param("slug"));
+  const snip = await liveSnippet(c.req.param("slug"));
   if (!snip) return c.notFound();
   const count =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.snippetFiles)
-      .where(eq(schema.snippetFiles.snippetId, snip.id))
-      .get()?.n ?? 0;
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.snippetFiles)
+        .where(eq(schema.snippetFiles.snippetId, snip.id))
+        .get()
+    )?.n ?? 0;
   const png = await renderSnippetCard(snip.title || "Untitled snippet", count);
   return c.body(png, 200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=300" });
 });
 
 snippetPublic.get("/s/:slug", async (c) => {
-  const snip = liveSnippet(c.req.param("slug"));
+  const snip = await liveSnippet(c.req.param("slug"));
   if (!snip) return c.notFound();
-  const files = loadSnippetFiles(snip.id);
-  track(c, "snippet", snip.id, "view");
-  const viewsRow = db
+  const files = await loadSnippetFiles(snip.id);
+  await track(c, "snippet", snip.id, "view");
+  const viewsRow = await db
     .select({ n: sql<number>`count(*)` })
     .from(schema.events)
     .where(and(eq(schema.events.kind, "snippet"), eq(schema.events.resourceId, snip.id)))
@@ -269,7 +273,7 @@ const toFiles = (files: z.output<typeof apiFile>[]): SnippetFileInput[] =>
     content: f.content,
   }));
 
-function snippetJson(snip: Snippet) {
+async function snippetJson(snip: Snippet) {
   return {
     id: snip.id,
     slug: snip.slug,
@@ -280,7 +284,7 @@ function snippetJson(snip: Snippet) {
     url: fullUrl("snippet", snip.slug),
     apiUrl: `${siteUrl}/api/snippets/${snip.slug}`,
     createdAt: snip.createdAt.toISOString(),
-    files: loadSnippetFiles(snip.id).map((f) => ({
+    files: (await loadSnippetFiles(snip.id)).map((f) => ({
       filename: f.filename,
       language: f.language,
       content: f.content,
@@ -288,13 +292,17 @@ function snippetJson(snip: Snippet) {
   };
 }
 
-const snippetBySlug = (slug: string) =>
+const snippetBySlug = async (slug: string) =>
   db.select().from(schema.snippets).where(eq(schema.snippets.slug, slug)).get();
-const snippetById = (id: string) =>
+const snippetById = async (id: string) =>
   db.select().from(schema.snippets).where(eq(schema.snippets.id, id)).get();
 
-snippetApi.get("/snippets", (c) => {
-  const rows = db.select().from(schema.snippets).orderBy(desc(schema.snippets.createdAt)).all();
+snippetApi.get("/snippets", async (c) => {
+  const rows = await db
+    .select()
+    .from(schema.snippets)
+    .orderBy(desc(schema.snippets.createdAt))
+    .all();
   return c.json(
     rows.map((s) => ({
       slug: s.slug,
@@ -312,37 +320,37 @@ snippetApi.post("/snippets", async (c) => {
   const body = await readJson(c, apiCreate);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
-  if (d.slug && snippetSlugTaken(d.slug)) {
+  if (d.slug && (await snippetSlugTaken(d.slug))) {
     return c.json({ error: `Slug "${d.slug}" is already taken` }, 409);
   }
-  const id = saveSnippet({
-    slug: d.slug ?? freeSlug(snippetSlugTaken),
+  const id = await saveSnippet({
+    slug: d.slug ?? (await freeSlug(snippetSlugTaken)),
     title: cleanText(d.title),
     description: cleanText(d.description),
     expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
     files: toFiles(d.files),
   });
-  const snip = snippetById(id);
-  uploadTags(c, "snippets", id);
-  return snip ? c.json(snippetJson(snip), 201) : c.json({ error: "Snippet vanished" }, 500);
+  const snip = await snippetById(id);
+  await uploadTags(c, "snippets", id);
+  return snip ? c.json(await snippetJson(snip), 201) : c.json({ error: "Snippet vanished" }, 500);
 });
 
-snippetApi.get("/snippets/:slug", (c) => {
-  const snip = snippetBySlug(c.req.param("slug"));
-  return snip ? c.json(snippetJson(snip)) : c.json({ error: "Snippet not found" }, 404);
+snippetApi.get("/snippets/:slug", async (c) => {
+  const snip = await snippetBySlug(c.req.param("slug"));
+  return snip ? c.json(await snippetJson(snip)) : c.json({ error: "Snippet not found" }, 404);
 });
 
 snippetApi.patch("/snippets/:slug", async (c) => {
-  const snip = snippetBySlug(c.req.param("slug"));
+  const snip = await snippetBySlug(c.req.param("slug"));
   if (!snip) return c.json({ error: "Snippet not found" }, 404);
   const body = await readJson(c, apiPatch);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? snip.slug;
-  if (snippetSlugTaken(slug, snip.id)) {
+  if (await snippetSlugTaken(slug, snip.id)) {
     return c.json({ error: `Slug "${slug}" is already taken` }, 409);
   }
-  saveSnippet(
+  await saveSnippet(
     {
       slug,
       title: d.title === undefined ? snip.title : cleanText(d.title),
@@ -351,7 +359,7 @@ snippetApi.patch("/snippets/:slug", async (c) => {
         d.expiresAt === undefined ? snip.expiresAt : d.expiresAt ? new Date(d.expiresAt) : null,
       files: d.files
         ? toFiles(d.files)
-        : loadSnippetFiles(snip.id).map(({ filename, language, content }) => ({
+        : (await loadSnippetFiles(snip.id)).map(({ filename, language, content }) => ({
             filename,
             language,
             content,
@@ -359,6 +367,6 @@ snippetApi.patch("/snippets/:slug", async (c) => {
     },
     snip.id,
   );
-  const updated = snippetById(snip.id);
-  return updated ? c.json(snippetJson(updated)) : c.json({ error: "Snippet vanished" }, 500);
+  const updated = await snippetById(snip.id);
+  return updated ? c.json(await snippetJson(updated)) : c.json({ error: "Snippet vanished" }, 500);
 });

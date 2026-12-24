@@ -9,22 +9,18 @@ import { Visitors } from "@/views/pages";
 export const visitorsAdmin = new Hono();
 visitorsAdmin.use("/visitors", requireAuth);
 
-visitorsAdmin.get("/visitors", (c) => {
+visitorsAdmin.get("/visitors", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const filters = visitorFilters.parse(c.req.query());
   const now = new Date();
   const { kind, resource, label } = schema.searchItems;
-  const shares = db
-    .select({ kind, resource, label })
-    .from(schema.searchItems)
-    .orderBy(asc(kind), asc(label))
-    .all();
-  return c.html(
-    <Visitors
-      {...loadVisitors(filters, clientIp(c), now)}
-      filters={filters}
-      shares={shares}
-      now={now}
-    />,
-  );
+  const [shares, visits] = await Promise.all([
+    db
+      .select({ kind, resource, label })
+      .from(schema.searchItems)
+      .orderBy(asc(kind), asc(label))
+      .all(),
+    loadVisitors(filters, clientIp(c), now),
+  ]);
+  return c.html(<Visitors {...visits} filters={filters} shares={shares} now={now} />);
 });

@@ -85,14 +85,17 @@ async function extract(file: File, root: string) {
 
 type Build = Pick<Site, "filename" | "size" | "fileCount">;
 
-async function publish(file: File, commit: (directory: string, build: Build) => Site | undefined) {
+async function publish(
+  file: File,
+  commit: (directory: string, build: Build) => Promise<Site | undefined>,
+) {
   const directory = newId();
   const root = siteDir(directory);
   let saved: Site | undefined;
   try {
     const info = await extract(file, root);
     const filename = file.name.split(/[/\\]/).pop()?.slice(0, 200) || "site.zip";
-    saved = commit(directory, { filename, ...info });
+    saved = await commit(directory, { filename, ...info });
     return saved;
   } finally {
     if (!saved) await rm(root, { recursive: true, force: true });
@@ -100,7 +103,7 @@ async function publish(file: File, commit: (directory: string, build: Build) => 
 }
 
 export function deploySite(file: File, slug: string, expiresAt: Date | null) {
-  return publish(file, (id, build) => {
+  return publish(file, async (id, build) => {
     if (expiresAt && expiresAt <= new Date())
       throw new InvalidSite("expiresAt must be in the future");
     return db
@@ -115,21 +118,23 @@ export function deploySite(file: File, slug: string, expiresAt: Date | null) {
 export async function republishSite(file: File, current: Site) {
   const { sites } = schema;
   // Switch directories in one SQL statement only if this revision is still live.
-  const saved = await publish(file, (deploymentId, build) =>
-    db
-      .update(sites)
-      .set({ deploymentId, ...build })
-      .where(
-        and(
-          eq(sites.id, current.id),
-          current.deploymentId
-            ? eq(sites.deploymentId, current.deploymentId)
-            : isNull(sites.deploymentId),
-          or(isNull(sites.expiresAt), gt(sites.expiresAt, new Date())),
-        ),
-      )
-      .returning()
-      .get(),
+  const saved = await publish(
+    file,
+    async (deploymentId, build) =>
+      await db
+        .update(sites)
+        .set({ deploymentId, ...build })
+        .where(
+          and(
+            eq(sites.id, current.id),
+            current.deploymentId
+              ? eq(sites.deploymentId, current.deploymentId)
+              : isNull(sites.deploymentId),
+            or(isNull(sites.expiresAt), gt(sites.expiresAt, new Date())),
+          ),
+        )
+        .returning()
+        .get(),
   );
   if (saved) {
     const old = siteDir(current.deploymentId ?? current.id);
@@ -142,7 +147,7 @@ export async function republishSite(file: File, current: Site) {
 
 export async function removeSite(id: string) {
   // Stop serving first. Leave the expired row for a retry if disk cleanup fails.
-  const row = db
+  const row = await db
     .update(schema.sites)
     .set({ expiresAt: new Date() })
     .where(eq(schema.sites.id, id))
@@ -150,11 +155,11 @@ export async function removeSite(id: string) {
     .get();
   if (!row) return;
   await rm(siteDir(row.deploymentId ?? id), { recursive: true, force: true });
-  db.delete(schema.sites).where(eq(schema.sites.id, id)).run();
+  await db.delete(schema.sites).where(eq(schema.sites.id, id)).run();
 }
 
 export async function cleanExpiredSites(now = new Date()) {
-  const expired = db
+  const expired = await db
     .select({ id: schema.sites.id })
     .from(schema.sites)
     .where(lte(schema.sites.expiresAt, now))

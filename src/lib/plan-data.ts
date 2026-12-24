@@ -107,8 +107,8 @@ function measure(data: DocBody) {
 const at = (planId: string, path: string) =>
   and(eq(schema.planDocs.planId, planId), eq(schema.planDocs.path, path));
 
-export function getDoc(planId: string, path: string): DocBody | undefined {
-  const row = db
+export async function getDoc(planId: string, path: string): Promise<DocBody | undefined> {
+  const row = await db
     .select({ data: schema.planDocs.data })
     .from(schema.planDocs)
     .where(at(planId, path))
@@ -125,14 +125,14 @@ const stats = {
   used: sql<number>`coalesce(sum(${storedBytes}), 0)`,
 };
 
-export function planDocStats(planId: string) {
-  return db.select(stats).from(docsTable).where(eq(docsTable.planId, planId)).get()!;
+export async function planDocStats(planId: string) {
+  return (await db.select(stats).from(docsTable).where(eq(docsTable.planId, planId)).get())!;
 }
 
-function write(planId: string, path: string, data: DocBody) {
+async function write(planId: string, path: string, data: DocBody) {
   const { text, size } = measure(data);
-  db.transaction((tx) => {
-    const usage = tx
+  await db.transaction(async (tx) => {
+    const usage = (await tx
       .select({
         ...stats,
         previous: sql<
@@ -141,7 +141,7 @@ function write(planId: string, path: string, data: DocBody) {
       })
       .from(docsTable)
       .where(eq(docsTable.planId, planId))
-      .get()!;
+      .get())!;
     const added =
       usage.previous === null ? size + path.length + parentOf(path).length : size - usage.previous;
     if (
@@ -154,7 +154,8 @@ function write(planId: string, path: string, data: DocBody) {
       );
     }
     const values = { data: text, size, updatedAt: new Date() };
-    tx.insert(schema.planDocs)
+    await tx
+      .insert(schema.planDocs)
       .values({ planId, path, collection: parentOf(path), ...values })
       .onConflictDoUpdate({ target: [schema.planDocs.planId, schema.planDocs.path], set: values })
       .run();
@@ -174,14 +175,14 @@ function merge(base: DocBody, patch: DocBody): DocBody {
 const isObject = (v: Json | undefined): v is DocBody =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
-function updateDoc(planId: string, path: string, patch: DocBody) {
-  const current = getDoc(planId, path);
+async function updateDoc(planId: string, path: string, patch: DocBody) {
+  const current = await getDoc(planId, path);
   if (!current) throw new DbError("invalid_argument", `update needs an existing document: ${path}`);
-  write(planId, path, merge(current, patch));
+  await write(planId, path, merge(current, patch));
 }
 
-function deleteDoc(planId: string, path: string) {
-  db.delete(schema.planDocs).where(at(planId, path)).run();
+async function deleteDoc(planId: string, path: string) {
+  await db.delete(schema.planDocs).where(at(planId, path)).run();
   notify(planId, path);
 }
 
@@ -225,7 +226,7 @@ function predicate([field, op, value]: Filter) {
 
 type QueryRequest = Extract<DbRequest, { op: "query" }>;
 
-export function queryDocs(
+export async function queryDocs(
   planId: string,
   q: Omit<QueryRequest, "op">,
   charge?: (units: number) => void,
@@ -233,7 +234,7 @@ export function queryDocs(
   const filters = q.where.map(predicate);
   const limit = q.limit ?? PLAN_MAX_DOCS;
   const simple = !q.orderBy && filters.length === 0;
-  const rows = db
+  const rows = await db
     .select({ path: docsTable.path, data: docsTable.data, size: docsTable.size })
     .from(docsTable)
     .where(and(eq(docsTable.planId, planId), eq(docsTable.collection, q.path)))
@@ -275,7 +276,7 @@ function pruneLeases(entries: Map<string, Lease>, now: number) {
   for (const [path, lease] of entries) if (lease.expiresAt <= now) entries.delete(path);
 }
 
-function acquire(planId: string, req: Extract<DbRequest, { op: "acquire" }>) {
+async function acquire(planId: string, req: Extract<DbRequest, { op: "acquire" }>) {
   const entries = leases.get(planId) ?? new Map<string, Lease>();
   const now = Date.now();
   const held = entries.get(req.path);
@@ -290,7 +291,8 @@ function acquire(planId: string, req: Extract<DbRequest, { op: "acquire" }>) {
   const ttl = Math.min(600_000, Math.max(1000, req.ttlMs || 30_000));
   const lease = { holder: req.holder, expiresAt: now + ttl };
   // A failed write must not acquire or extend a lease.
-  if (req.data) write(planId, req.path, merge(getDoc(planId, req.path) ?? {}, req.data));
+  if (req.data)
+    await write(planId, req.path, merge((await getDoc(planId, req.path)) ?? {}, req.data));
   entries.set(req.path, lease);
   leases.set(planId, entries);
   return {
@@ -324,7 +326,22 @@ function budgetFor(key: string) {
   return budget;
 }
 
-export function runDbRequest(planId: string, client: string, req: DbRequest) {
+// Serialize read-modify-write operations and cooperative leases within this server.
+const pending = new Map<string, Promise<void>>();
+async function serialize<T>(planId: string, run: () => Promise<T>) {
+  const previous = pending.get(planId);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  pending.set(planId, promise);
+  try {
+    await previous;
+    return await run();
+  } finally {
+    resolve();
+    if (pending.get(planId) === promise) pending.delete(planId);
+  }
+}
+
+export async function runDbRequest(planId: string, client: string, req: DbRequest) {
   const kind = req.op === "get" || req.op === "query" ? "reads" : "writes";
   const plan = budgetFor(planId);
   const visitor = budgetFor(`${planId}\n${client}`);
@@ -341,25 +358,26 @@ export function runDbRequest(planId: string, client: string, req: DbRequest) {
     plan[kind] += units;
   };
   charge(1);
-  switch (req.op) {
-    case "get": {
-      const data = getDoc(planId, req.path);
-      return data ? { exists: true, data } : { exists: false };
-    }
-    case "set":
-      write(planId, req.path, req.data);
-      return { ok: true };
-    case "update":
-      updateDoc(planId, req.path, req.data);
-      return { ok: true };
-    case "delete":
-      deleteDoc(planId, req.path);
-      return { ok: true };
-    case "query":
-      return { docs: queryDocs(planId, req, charge) };
-    case "acquire":
-      return acquire(planId, req);
+  if (req.op === "query") return { docs: await queryDocs(planId, req, charge) };
+  if (req.op === "get") {
+    const data = await getDoc(planId, req.path);
+    return data ? { exists: true, data } : { exists: false };
   }
+  return serialize(planId, async () => {
+    switch (req.op) {
+      case "set":
+        await write(planId, req.path, req.data);
+        return { ok: true };
+      case "update":
+        await updateDoc(planId, req.path, req.data);
+        return { ok: true };
+      case "delete":
+        await deleteDoc(planId, req.path);
+        return { ok: true };
+      case "acquire":
+        return acquire(planId, req);
+    }
+  });
 }
 
 /* Live updates: open event streams hear the path of every write to their plan. */
@@ -395,13 +413,15 @@ export function listPlanDocs(planId: string, limit = PLAN_MAX_DOCS, offset = 0) 
 }
 
 export function wipePlanData(planId: string) {
-  const paths = db
-    .delete(schema.planDocs)
-    .where(eq(schema.planDocs.planId, planId))
-    .returning({ path: schema.planDocs.path })
-    .all();
-  leases.delete(planId);
-  for (const { path } of paths) notify(planId, path);
+  return serialize(planId, async () => {
+    const paths = await db
+      .delete(schema.planDocs)
+      .where(eq(schema.planDocs.planId, planId))
+      .returning({ path: schema.planDocs.path })
+      .all();
+    leases.delete(planId);
+    for (const { path } of paths) notify(planId, path);
+  });
 }
 
 export function cleanupPlanState(planId: string) {

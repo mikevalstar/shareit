@@ -22,10 +22,10 @@
     "lint": "bun lint --no-script src drizzle.config.ts",
     "format": "bun fmt 'src/**/*.{ts,tsx,js,json}' '*.ts' '*.json'",
     "check": "bun run lint && bun run format --check",
-    "fix": "bun run lint --fix && bun run format"
+    "fix": "bun run lint --fix && bun run format",
+    "db:transfer": "bun run src/scripts/transfer.ts"
   },
   "devDependencies": {
-    "@libsql/client": "0.18.0",
     "@tailwindcss/cli": "^4.3.5",
     "@types/bun": "^1.5.0",
     "@types/sanitize-html": "^2.16.2",
@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@hono/bun": "^1.0.3",
+    "@libsql/client": "0.18.0",
     "@resvg/resvg-js": "2.6.2",
     "@zip.js/zip.js": "^2.28.0",
     "argon2": "^0.45.3",

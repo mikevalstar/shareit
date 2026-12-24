@@ -24,9 +24,9 @@ type Shortlink = typeof schema.shortlinks.$inferSelect;
    shortlinkPublic (src/index.tsx) would shadow them. */
 const RESERVED_SLUGS = new Set(["admin", "api", "login", "logout", "inbox", "static"]);
 
-function linkSlugTaken(slug: string, exceptId?: string) {
+async function linkSlugTaken(slug: string, exceptId?: string) {
   if (RESERVED_SLUGS.has(slug.toLowerCase())) return true;
-  const row = db
+  const row = await db
     .select({ id: schema.shortlinks.id })
     .from(schema.shortlinks)
     .where(eq(schema.shortlinks.slug, slug))
@@ -83,18 +83,18 @@ shortlinksAdmin.get("/api/link-preview", async (c) => {
   return preview ? c.json(preview) : c.json({ error: "No preview available" }, 502);
 });
 
-shortlinksAdmin.get("/links", (c) => {
+shortlinksAdmin.get("/links", async (c) => {
   const pq = readPageQuery(c);
   const {
     total,
     rows: links,
     error,
-  } = sharePage(pq, "links", (ids) =>
+  } = await sharePage(pq, "links", (ids) =>
     db.select().from(schema.shortlinks).where(inArray(schema.shortlinks.id, ids)).all(),
   );
   const now = new Date();
   const ids = links.map((l) => l.id);
-  const stats = eventStatsForKind("shortlink", ids, now);
+  const stats = await eventStatsForKind("shortlink", ids, now);
 
   const rows: LinkRow[] = links.map((l) => {
     const eventStats = stats.get(l.id);
@@ -122,9 +122,9 @@ shortlinksAdmin.post("/links", async (c) => {
   const form = await c.req.parseBody();
   const parsed = createSchema.safeParse(form);
   if (!parsed.success) return c.text("Invalid input", 400);
-  const slug = parsed.data.slug || freeSlug(linkSlugTaken);
-  if (linkSlugTaken(slug)) return c.text("Slug is already taken", 409);
-  const row = db
+  const slug = parsed.data.slug || (await freeSlug(linkSlugTaken));
+  if (await linkSlugTaken(slug)) return c.text("Slug is already taken", 409);
+  const row = await db
     .insert(schema.shortlinks)
     .values({
       id: newId(),
@@ -151,7 +151,7 @@ shortlinksAdmin.post("/links", async (c) => {
   return c.redirect("/admin/links");
 });
 
-function linkById(id: string) {
+async function linkById(id: string) {
   return db.select().from(schema.shortlinks).where(eq(schema.shortlinks.id, id)).get();
 }
 
@@ -172,8 +172,8 @@ function details(row: Shortlink) {
   };
 }
 
-shortlinksAdmin.get("/links/:id/details", (c) => {
-  const row = linkById(c.req.param("id"));
+shortlinksAdmin.get("/links/:id/details", async (c) => {
+  const row = await linkById(c.req.param("id"));
   c.header("Cache-Control", "no-store");
   return row ? c.json(details(row)) : c.notFound();
 });
@@ -181,12 +181,12 @@ shortlinksAdmin.get("/links/:id/details", (c) => {
 shortlinksAdmin.patch("/links/:id/details", async (c) => {
   const body = await readJson(c, editFields);
   if ("error" in body) return c.json({ error: body.error }, 400);
-  const row = linkById(c.req.param("id"));
+  const row = await linkById(c.req.param("id"));
   if (!row) return c.notFound();
   const { title, description } = body.data;
   if (title === undefined && description === undefined) return c.json(details(row));
   protectEdits(row.id, body.data);
-  const updated = db
+  const updated = await db
     .update(schema.shortlinks)
     .set({
       title: title === undefined ? undefined : title || null,
@@ -200,14 +200,14 @@ shortlinksAdmin.patch("/links/:id/details", async (c) => {
 
 shortlinksAdmin.post("/links/:id/thumbnail", async (c) => {
   if (c.req.header("X-Requested-With") !== "Shareit") return c.text("Invalid request", 400);
-  const row = linkById(c.req.param("id"));
+  const row = await linkById(c.req.param("id"));
   if (!row) return c.notFound();
   if (!(await queueThumbnail(row))) return c.json({ error: "Could not capture this page." }, 502);
   return c.json({ ok: true });
 });
 
 shortlinksAdmin.get("/links/:id/thumbnail", async (c) => {
-  const row = linkById(c.req.param("id"));
+  const row = await linkById(c.req.param("id"));
   if (!row) return c.notFound();
   const file = await savedThumbnail(row);
   if (!(await file.exists())) return c.notFound();
@@ -216,11 +216,12 @@ shortlinksAdmin.get("/links/:id/thumbnail", async (c) => {
   });
 });
 
-shortlinksAdmin.post("/links/:id/expire", (c) => {
+shortlinksAdmin.post("/links/:id/expire", async (c) => {
   const id = c.req.param("id");
-  const row = db.select().from(schema.shortlinks).where(eq(schema.shortlinks.id, id)).get();
+  const row = await db.select().from(schema.shortlinks).where(eq(schema.shortlinks.id, id)).get();
   if (!row) return c.notFound();
-  db.update(schema.shortlinks)
+  await db
+    .update(schema.shortlinks)
     .set({ expiresAt: isExpired(row.expiresAt) ? null : new Date() })
     .where(eq(schema.shortlinks.id, id))
     .run();
@@ -229,9 +230,9 @@ shortlinksAdmin.post("/links/:id/expire", (c) => {
 
 export const shortlinkPublic = new Hono();
 
-shortlinkPublic.get("/:slug{[a-zA-Z0-9_-]{1,40}}", (c) => {
+shortlinkPublic.get("/:slug{[a-zA-Z0-9_-]{1,40}}", async (c) => {
   const slug = c.req.param("slug");
-  const row = db
+  const row = await db
     .select()
     .from(schema.shortlinks)
     .where(
@@ -242,7 +243,7 @@ shortlinkPublic.get("/:slug{[a-zA-Z0-9_-]{1,40}}", (c) => {
     )
     .get();
   if (!row) return c.notFound();
-  track(c, "shortlink", row.id, "visit");
+  await track(c, "shortlink", row.id, "visit");
   return c.redirect(row.target, 302);
 });
 
@@ -282,11 +283,15 @@ function linkJson(l: Shortlink) {
   };
 }
 
-const linkBySlug = (slug: string) =>
+const linkBySlug = async (slug: string) =>
   db.select().from(schema.shortlinks).where(eq(schema.shortlinks.slug, slug)).get();
 
-linkApi.get("/links", (c) => {
-  const rows = db.select().from(schema.shortlinks).orderBy(desc(schema.shortlinks.createdAt)).all();
+linkApi.get("/links", async (c) => {
+  const rows = await db
+    .select()
+    .from(schema.shortlinks)
+    .orderBy(desc(schema.shortlinks.createdAt))
+    .all();
   return c.json(rows.map(linkJson));
 });
 
@@ -294,14 +299,14 @@ linkApi.post("/links", async (c) => {
   const body = await readJson(c, apiCreate);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
-  if (d.slug && linkSlugTaken(d.slug)) {
+  if (d.slug && (await linkSlugTaken(d.slug))) {
     return c.json({ error: `Slug "${d.slug}" is already taken` }, 409);
   }
-  const row = db
+  const row = await db
     .insert(schema.shortlinks)
     .values({
       id: newId(),
-      slug: d.slug ?? freeSlug(linkSlugTaken),
+      slug: d.slug ?? (await freeSlug(linkSlugTaken)),
       target: d.target,
       title: d.title || null,
       pageTitle: d.pageTitle || null,
@@ -312,28 +317,29 @@ linkApi.post("/links", async (c) => {
     .returning()
     .get();
   if (!previewImage(row)) void queueThumbnail(row);
-  uploadTags(c, "links", row.id);
+  await uploadTags(c, "links", row.id);
   return c.json(linkJson(row), 201);
 });
 
-linkApi.get("/links/:slug", (c) => {
-  const row = linkBySlug(c.req.param("slug"));
+linkApi.get("/links/:slug", async (c) => {
+  const row = await linkBySlug(c.req.param("slug"));
   return row ? c.json(linkJson(row)) : c.json({ error: "Link not found" }, 404);
 });
 
 linkApi.patch("/links/:slug", async (c) => {
-  const row = linkBySlug(c.req.param("slug"));
+  const row = await linkBySlug(c.req.param("slug"));
   if (!row) return c.json({ error: "Link not found" }, 404);
   const body = await readJson(c, apiPatch);
   if ("error" in body) return c.json({ error: body.error }, 400);
   const d = body.data;
   const slug = d.slug ?? row.slug;
-  if (linkSlugTaken(slug, row.id)) return c.json({ error: `Slug "${slug}" is already taken` }, 409);
+  if (await linkSlugTaken(slug, row.id))
+    return c.json({ error: `Slug "${slug}" is already taken` }, 409);
   protectEdits(row.id, d);
   // undefined keeps the stored value; null or "" clears an optional field.
   const keep = <T,>(next: T | undefined, current: T) =>
     next === undefined ? current : next || null;
-  const updated = db
+  const updated = await db
     .update(schema.shortlinks)
     .set({
       slug,

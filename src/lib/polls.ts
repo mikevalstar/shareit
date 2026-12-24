@@ -29,24 +29,26 @@ export function loadOptions(pollId: string) {
 
 /* Per-option counts plus distinct voters — percentages are share of voters, so
    multi-choice bars can sum past 100%. */
-export function loadTally(pollId: string) {
-  const counts = db
+export async function loadTally(pollId: string) {
+  const counts = await db
     .select({ optionId: schema.pollVotes.optionId, n: sql<number>`count(*)` })
     .from(schema.pollVotes)
     .where(eq(schema.pollVotes.pollId, pollId))
     .groupBy(schema.pollVotes.optionId)
     .all();
   const voters =
-    db
-      .select({ n: sql<number>`count(distinct ${schema.pollVotes.voterId})` })
-      .from(schema.pollVotes)
-      .where(eq(schema.pollVotes.pollId, pollId))
-      .get()?.n ?? 0;
+    (
+      await db
+        .select({ n: sql<number>`count(distinct ${schema.pollVotes.voterId})` })
+        .from(schema.pollVotes)
+        .where(eq(schema.pollVotes.pollId, pollId))
+        .get()
+    )?.n ?? 0;
   return { counts: new Map(counts.map((c) => [c.optionId, c.n])), voters };
 }
 
-export function loadVoterRows(pollId: string) {
-  const rows = db
+export async function loadVoterRows(pollId: string) {
+  const rows = await db
     .select({
       voterId: schema.pollVotes.voterId,
       name: schema.voters.name,
@@ -71,8 +73,8 @@ export function loadVoterRows(pollId: string) {
   return [...byVoter.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function slugTaken(slug: string, exceptId?: string) {
-  const row = db
+export async function slugTaken(slug: string, exceptId?: string) {
+  const row = await db
     .select({ id: schema.polls.id })
     .from(schema.polls)
     .where(eq(schema.polls.slug, slug))
@@ -81,9 +83,12 @@ export function slugTaken(slug: string, exceptId?: string) {
 }
 
 /* Creates the poll when id is omitted; otherwise rewrites it and its option list. */
-export function savePoll(input: PollInput, id?: string): { id: string } | { error: string } {
+export async function savePoll(
+  input: PollInput,
+  id?: string,
+): Promise<{ id: string } | { error: string }> {
   const pollId = id ?? newId();
-  const remaining = new Set(id ? loadOptions(id).map((o) => o.id) : []);
+  const remaining = new Set(id ? (await loadOptions(id)).map((o) => o.id) : []);
   for (const option of input.options) {
     if (option.id !== undefined && !remaining.delete(option.id))
       return { error: "Unknown or duplicate option ID. Reload the poll before editing." };
@@ -96,31 +101,35 @@ export function savePoll(input: PollInput, id?: string): { id: string } | { erro
     closesAt: input.closesAt,
   };
 
-  db.transaction((tx) => {
+  await db.transaction(async (tx) => {
     if (id) {
-      tx.update(schema.polls).set(fields).where(eq(schema.polls.id, id)).run();
+      await tx.update(schema.polls).set(fields).where(eq(schema.polls.id, id)).run();
       // Removed options take their votes with them (FK cascade).
       if (remaining.size)
-        tx.delete(schema.pollOptions)
+        await tx
+          .delete(schema.pollOptions)
           .where(inArray(schema.pollOptions.id, [...remaining]))
           .run();
     } else {
-      tx.insert(schema.polls)
+      await tx
+        .insert(schema.polls)
         .values({ id: pollId, ...fields })
         .run();
     }
-    input.options.forEach((o, position) => {
+    for (const [position, o] of input.options.entries()) {
       if (o.id !== undefined) {
-        tx.update(schema.pollOptions)
+        await tx
+          .update(schema.pollOptions)
           .set({ content: o.content, position })
           .where(eq(schema.pollOptions.id, o.id))
           .run();
       } else {
-        tx.insert(schema.pollOptions)
+        await tx
+          .insert(schema.pollOptions)
           .values({ id: newId(), pollId, content: o.content, position })
           .run();
       }
-    });
+    }
   });
   return { id: pollId };
 }

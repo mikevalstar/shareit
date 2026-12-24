@@ -1,5 +1,5 @@
 import { searchShares, shareKinds } from "@/lib/search";
-import { and, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, count, gte, inArray, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { db, schema } from "@/db";
 import { eventDayTotals, eventKey, eventStatsForResources } from "@/lib/analytics";
@@ -16,12 +16,14 @@ import { Dashboard, Settings } from "@/views/pages";
 export const admin = new Hono();
 admin.use("*", requireAuth);
 
-admin.get("/settings", (c) => {
+admin.get("/settings", async (c) => {
   c.header("Cache-Control", "private, no-store");
-  const queue = db.all<{ pending: number; failed: number }>(
-    sql`select count(*) filter(where status='pending') pending,count(*) filter(where status='failed') failed from tag_jobs`,
+  const queue = (
+    await db.all<{ pending: number; failed: number }>(
+      sql`select count(*) filter(where status='pending') pending,count(*) filter(where status='failed') failed from tag_jobs`,
+    )
   )[0]!;
-  return c.html(<Settings shareKey={getOrCreateShareKey()} queue={queue} />);
+  return c.html(<Settings shareKey={await getOrCreateShareKey()} queue={queue} />);
 });
 
 admin.get("/settings/ollama", async (c) => {
@@ -29,8 +31,8 @@ admin.get("/settings/ollama", async (c) => {
   return c.html(<OllamaDetails status={await ollamaStatus()} />);
 });
 
-admin.post("/settings/key/regenerate", (c) => {
-  regenerateShareKey();
+admin.post("/settings/key/regenerate", async (c) => {
+  await regenerateShareKey();
   revokeAllStreams();
   return c.redirect("/admin/settings");
 });
@@ -51,81 +53,49 @@ admin.get("/thumbnails/:kind/:id", async (c) => {
   }
 });
 
-admin.get("/", (c) => {
+admin.get("/", async (c) => {
   const pq = readPageQuery(c);
-  const { items: page, total, error } = searchShares(pq);
-  const linkIds = page.filter((it) => it.kind === "links").map((it) => it.resource);
-  const images = new Map(
-    linkIds.length
-      ? db
-          .select()
-          .from(schema.shortlinks)
-          .where(inArray(schema.shortlinks.id, linkIds))
-          .all()
-          .map((link) => [link.id, previewImage(link)])
-      : [],
-  );
-  const totalSites =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.sites)
-      .get()?.n ?? 0;
-  const totalEvents =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.events)
-      .get()?.n ?? 0;
-  const totalLinks =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.shortlinks)
-      .get()?.n ?? 0;
-  const totalFiles =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.files)
-      .get()?.n ?? 0;
-  const totalSnippets =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.snippets)
-      .get()?.n ?? 0;
-  const totalPlans =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.plans)
-      .get()?.n ?? 0;
-  const totalPolls =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.polls)
-      .get()?.n ?? 0;
-  const totalAlbums =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.albums)
-      .get()?.n ?? 0;
-
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-  const thisWeek =
+  const [{ items: page, total, error }, totals, days30] = await Promise.all([
+    searchShares(pq),
     db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.events)
-      .where(gte(schema.events.createdAt, sevenDaysAgo))
-      .get()?.n ?? 0;
-  const lastWeek =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(schema.events)
-      .where(
-        and(
-          gte(schema.events.createdAt, fourteenDaysAgo),
-          lt(schema.events.createdAt, sevenDaysAgo),
+      .select({
+        links: db.$count(schema.shortlinks),
+        files: db.$count(schema.files),
+        sites: db.$count(schema.sites),
+        snippets: db.$count(schema.snippets),
+        plans: db.$count(schema.plans),
+        polls: db.$count(schema.polls),
+        albums: db.$count(schema.albums),
+        events: count(),
+        thisWeek: db.$count(schema.events, gte(schema.events.createdAt, sevenDaysAgo)),
+        lastWeek: db.$count(
+          schema.events,
+          and(
+            gte(schema.events.createdAt, fourteenDaysAgo),
+            lt(schema.events.createdAt, sevenDaysAgo),
+          ),
         ),
-      )
-      .get()?.n ?? 0;
+      })
+      .from(schema.events)
+      .get(),
+    eventDayTotals(now, 30),
+  ]);
+  const { thisWeek, lastWeek, ...counts } = totals!;
+  const linkIds = page.filter((it) => it.kind === "links").map((it) => it.resource);
+  const images = new Map(
+    linkIds.length
+      ? (
+          await db
+            .select()
+            .from(schema.shortlinks)
+            .where(inArray(schema.shortlinks.id, linkIds))
+            .all()
+        ).map((link) => [link.id, previewImage(link)])
+      : [],
+  );
   const rows = page.map((it) => ({
     kind: shareKinds[it.kind],
     id: it.resource,
@@ -134,28 +104,17 @@ admin.get("/", (c) => {
     createdAt: new Date(it.dated * 1000),
     image: it.kind === "links" ? images.get(it.resource) : undefined,
   }));
-  const stats = eventStatsForResources(rows, now);
+  const stats = await eventStatsForResources(rows, now);
   const items = rows.map((it) => {
     const activity = stats.get(eventKey(it.kind, it.id));
     return { ...it, views: activity?.views ?? 0, spark: activity?.spark ?? [] };
   });
 
-  const days30 = eventDayTotals(now, 30);
-
   const meta = buildPageMeta("/admin", pq, total, error);
   return c.html(
     <Dashboard
       items={items}
-      stats={{
-        links: totalLinks,
-        files: totalFiles,
-        sites: totalSites,
-        snippets: totalSnippets,
-        plans: totalPlans,
-        polls: totalPolls,
-        albums: totalAlbums,
-        events: totalEvents,
-      }}
+      stats={counts}
       trend={{ thisWeek, lastWeek }}
       days30={days30}
       meta={meta}

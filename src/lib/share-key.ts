@@ -11,8 +11,8 @@ function generateShareKey(): string {
   return `share_${randomBytes(24).toString("base64url")}`;
 }
 
-export function getOrCreateShareKey(): string {
-  const existing = db
+export async function getOrCreateShareKey(): Promise<string> {
+  const existing = await db
     .select()
     .from(schema.settings)
     .where(eq(schema.settings.key, SHARE_KEY_SETTING))
@@ -20,30 +20,40 @@ export function getOrCreateShareKey(): string {
   if (existing) return existing.value;
 
   const value = generateShareKey();
-  db.insert(schema.settings).values({ key: SHARE_KEY_SETTING, value }).onConflictDoNothing().run();
+  await db
+    .insert(schema.settings)
+    .values({ key: SHARE_KEY_SETTING, value })
+    .onConflictDoNothing()
+    .run();
   return (
-    db.select().from(schema.settings).where(eq(schema.settings.key, SHARE_KEY_SETTING)).get()
-      ?.value ?? value
+    (
+      await db
+        .select()
+        .from(schema.settings)
+        .where(eq(schema.settings.key, SHARE_KEY_SETTING))
+        .get()
+    )?.value ?? value
   );
 }
 
-export function regenerateShareKey() {
+export async function regenerateShareKey() {
   const value = generateShareKey();
-  db.insert(schema.settings)
+  await db
+    .insert(schema.settings)
     .values({ key: SHARE_KEY_SETTING, value })
     .onConflictDoUpdate({ target: schema.settings.key, set: { value } })
     .run();
 }
 
-export function hasShareKey(presented: string | undefined): boolean {
+export async function hasShareKey(presented: string | undefined): Promise<boolean> {
   if (!presented) return false;
   const actual = Buffer.from(presented);
-  const expected = Buffer.from(getOrCreateShareKey());
+  const expected = Buffer.from(await getOrCreateShareKey());
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 export const requireShareKey: MiddlewareHandler = async (c, next) => {
-  if (!hasShareKey(c.req.header("x-share-key"))) {
+  if (!(await hasShareKey(c.req.header("x-share-key")))) {
     return c.json({ error: "Invalid or missing X-Share-Key header" }, 401);
   }
   await next();

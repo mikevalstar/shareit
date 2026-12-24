@@ -8,11 +8,11 @@ import { tagsForRows, type TagLabel } from "@/lib/tags";
 
 const ListTags = createContext(new Map<string, TagLabel[]>());
 
-export const ShareList: FC<PropsWithChildren<{ rows?: { id: string }[] }>> = ({
+export const ShareList: FC<PropsWithChildren<{ rows?: { id: string }[] }>> = async ({
   children,
   rows = [],
 }) => (
-  <ListTags.Provider value={tagsForRows(rows)}>
+  <ListTags.Provider value={await tagsForRows(rows)}>
     <section class="rounded-2xl border border-border bg-white shadow-paper">{children}</section>
   </ListTags.Provider>
 );

@@ -222,12 +222,13 @@ default urllib client with [error 1010](https://developers.cloudflare.com/suppor
 ### Search
 
 The dashboard, individual share lists and authenticated `GET /api/search` share the same
-SQLite FTS5 trigram index. Run `bun run db:migrate` to index existing shares and install
+[metadata search](src/lib/search.ts). SQLite uses an FTS5 trigram index. Turso scans the same metadata for literal substrings. Run `bun run db:migrate` to index existing shares and install
 the triggers that keep metadata and active tags in sync. No background service is needed.
 
 Search for `mountain sunset` to require both substrings in any order, even across fields.
-Use quotes for a phrase, or paste a public share URL. Exact titles and slugs rank first,
-followed by matches weighted toward titles, slugs, tags and descriptions. Newer items win ties.
+Use quotes for a phrase, or paste a public share URL, including one with a query string or fragment.
+Exact titles and slugs rank first, then prefixes, then the full phrase anywhere in a title or slug.
+Other matches favor titles and slugs over tags, descriptions and other metadata. Newer items win ties.
 Metadata includes filenames, link targets and page titles, file MIME types and snippet languages.
 Plan HTML, dynamic documents, code, file contents, individual photos and Inbox stay out of the index.
 
@@ -450,7 +451,28 @@ bun run build       # bundles Tailwind to public/app.css
 bun run start       # runs the server
 ```
 
-Persistent state lives in `./data` (SQLite) and `./uploads` (files, sites and album photos). Back up both.
+### Switch to Turso Database (Rust)
+
+Keep development and tests on local SQLite. The [database connection](src/db/index.ts)
+uses the libSQL client protocol to talk to the Rust engine when both
+`TURSO_DB_URL` and `TURSO_DB_TOKEN` are configured. Keep these in the deployment
+environment. Uploads and their paths stay on the same host.
+
+1. Rehearse with a disposable seeded database first. Use the [Turso CLI](https://docs.turso.tech/quickstart)
+   and check that `turso db import --help` lists `--tursodb`. Sign in with `turso auth login`.
+2. For the actual switch, pause writes, back up SQLite and uploads, and apply pending local migrations.
+   Run `bun run db:transfer /path/to/source.db /private/shareit-new.db`. The
+   [snapshot tool](src/scripts/transfer.ts) removes unsupported FTS5 objects from the copy.
+   Treat the file as a secret. It includes access keys, visitor data and sessions.
+3. Run `turso db import --tursodb /private/shareit-new.db`. This creates a new database
+   named after the file. Check the engine and URL with `turso db show shareit-new`.
+   Store a token from `turso db tokens create shareit-new` securely alongside the URL.
+4. Run `bun run db:migrate` against that target. Compare table counts, test sign-in, old links,
+   search, tag edits, votes and dynamic plan updates before reopening traffic.
+   To roll back before reopening, remove both Turso variables and restart with the original
+   SQLite file. After reopening, reconcile newer writes before switching back.
+
+Persistent state by default lives in `./data` (SQLite) and `./uploads` (files, sites and album photos). Back up both.
 Inbox storage defaults to `./uploads/inbox`; override it with `INBOX_DIR`. The maximum
 accepted inbox upload defaults to 50 MiB and can be set in bytes with `INBOX_MAX_BYTES`.
 Plan HTML is stored in a `plans` directory inside the inbox storage directory.

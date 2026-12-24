@@ -14,8 +14,8 @@ export const isExpired = (expiresAt: Date | null, now = new Date()) =>
   !!expiresAt && expiresAt <= now;
 
 /* A random slug nobody holds yet. Explicit slugs are checked by the caller so it can answer 409. */
-export function freeSlug(taken: (slug: string) => boolean): string {
+export async function freeSlug(taken: (slug: string) => Promise<boolean>): Promise<string> {
   let slug = newSlug();
-  while (taken(slug)) slug = newSlug();
+  while (await taken(slug)) slug = newSlug();
   return slug;
 }

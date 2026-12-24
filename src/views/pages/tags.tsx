@@ -12,7 +12,10 @@ import { staticUrl } from "@/lib/static-url";
 import type { groups, library, Resource } from "@/lib/tags";
 
 const script = await staticUrl("tag-manager.js");
-type Library = { all: ReturnType<typeof library>; sections: ReturnType<typeof groups> };
+type Library = {
+  all: Awaited<ReturnType<typeof library>>;
+  sections: Awaited<ReturnType<typeof groups>>;
+};
 const other = { icon: "tag", id: 0, name: "Uncategorized", color: "#64748b", position: 0 };
 const dialogClass =
   "m-auto w-[min(92vw,26rem)] rounded-2xl bg-white p-5 sm:p-6 text-text shadow-paper backdrop:bg-black/40";

@@ -1,7 +1,7 @@
 // Run with bun test src/plan-isolation.test.ts. The parent removes all test files on exit.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 
 const dir = process.argv[2];
 assert(dir, "Expected the temporary test directory");
@@ -12,10 +12,12 @@ process.env.INBOX_DIR = join(dir, "inbox");
 process.env.ADMIN_API_KEY = adminKey;
 process.env.ADMIN_PASSWORD_HASH = "";
 
+delete process.env.TURSO_DB_URL;
+delete process.env.TURSO_DB_TOKEN;
 const { db } = await import("@/db");
-migrate(db, { migrationsFolder: join(import.meta.dir, "../../drizzle") });
+await migrate(db, { migrationsFolder: join(import.meta.dir, "../../drizzle") });
 const { getOrCreateShareKey } = await import("@/lib/share-key");
-const shareKey = getOrCreateShareKey();
+const shareKey = await getOrCreateShareKey();
 
 // Bind first so the app generates links for the OS-assigned port.
 const server = Bun.serve({
@@ -134,7 +136,7 @@ async function checkIsolation() {
     (
       await fetch(other.dataUrl, {
         method: "POST",
-        headers: { "X-Share-Key": getOrCreateShareKey() },
+        headers: { "X-Share-Key": await getOrCreateShareKey() },
         body: JSON.stringify(read),
       })
     ).status,

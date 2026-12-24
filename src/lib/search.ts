@@ -1,6 +1,6 @@
 import { and, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
+import { db, isTurso } from "@/db";
 import { fullUrl, siteUrl } from "./config";
 import type { PageQuery } from "./pagination";
 
@@ -67,7 +67,7 @@ function invalid(error: string) {
   return { items: [] as Hit[], total: 0, error };
 }
 
-export function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind) {
+export async function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind) {
   if (pq.q.length > 2048 || pq.q.includes("\0"))
     return invalid("Use a search of at most 2,048 characters.");
   const { terms, tags, type, after, before } = parse(pq.q, filters);
@@ -103,15 +103,17 @@ export function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind)
   for (const term of terms) {
     // Match pasted share URLs without storing the deployment origin in the index.
     if (term.startsWith(siteUrl + "/")) {
-      const slug = term
+      const canonical = term.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
+      const last = canonical
         .slice(siteUrl.length + 1)
         .split("/")
-        .filter(Boolean)
-        .pop()
-        ?.replace(/\.html$/, "");
+        .pop()!;
+      const slug = canonical.startsWith(siteUrl + "/p/") ? last.replace(/\.html$/, "") : last;
       const kind =
         slug &&
-        (Object.keys(shareKinds) as Kind[]).find((k) => fullUrl(shareKinds[k], slug) === term);
+        (Object.keys(shareKinds) as Kind[]).find(
+          (k) => fullUrl(shareKinds[k], slug).replace(/\/$/, "") === canonical,
+        );
       if (kind) {
         conditions.push(sql`((kind=${kind} AND slug=${slug}) OR instr(details,${term})>0)`);
         weights.push(sql`CASE WHEN kind=${kind} AND slug=${slug} THEN 4 ELSE 1 END`);
@@ -119,7 +121,7 @@ export function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind)
       }
     }
     // Trigrams need three code points. Shorter terms still match literally, including % and _.
-    if ([...term].length >= 3) phrases.push('"' + term.replaceAll('"', '""') + '"');
+    if (!isTurso && [...term].length >= 3) phrases.push('"' + term.replaceAll('"', '""') + '"');
     else
       conditions.push(
         sql`instr(lower(concat_ws(char(10),label,slug,tags,description,details)),lower(${term}))>0`,
@@ -135,24 +137,35 @@ export function searchShares(pq: PageQuery, filters: Filters = {}, scope?: Kind)
   const where = conditions.length ? sql`WHERE ${and(...conditions)}` : sql.empty();
   const text = terms.join(" ");
   const rank = terms.length
-    ? sql`(label=${text} COLLATE NOCASE OR slug=${text} COLLATE NOCASE) DESC,
+    ? sql`CASE
+      WHEN label=${text} COLLATE NOCASE OR slug=${text} COLLATE NOCASE THEN 3
+      WHEN instr(lower(label),lower(${text}))=1 OR instr(lower(slug),lower(${text}))=1 THEN 2
+      WHEN instr(lower(label),lower(${text}))>0 OR instr(lower(slug),lower(${text}))>0 THEN 1
+      ELSE 0 END DESC,
     (${sql.join(weights, sql` + `)}) DESC,`
     : sql.empty();
-  const total = db.all<{ n: number }>(sql`SELECT count(*) n FROM search_items d ${where}`)[0]!.n;
-  const items =
-    db.all<Hit>(sql`SELECT kind,resource,slug,label,tags,dated,expires_at FROM search_items d ${where}
+
+  // Count text matches during the same scan. For browsing, preserve the ordered
+  // index scan with LIMIT and let the count use its own covering index.
+  const count = sql`SELECT count(*) AS n FROM search_items d ${where}`;
+  const totalColumn = terms.length ? sql`count(*) OVER ()` : sql`(${count})`;
+  const items = await db.all<Hit & { total: number }>(sql`
+    SELECT kind,resource,slug,label,tags,dated,expires_at,${totalColumn} AS total
+    FROM search_items d ${where}
     ORDER BY ${rank} dated DESC,id DESC LIMIT ${pq.limit} OFFSET ${pq.offset}`);
+  // An out-of-range page has no row carrying the total.
+  const total = items[0]?.total ?? (pq.offset ? (await db.get<{ n: number }>(count))!.n : 0);
   return { items, total, error: undefined };
 }
 
 // The individual admin lists need their native rows, in search order.
-export function sharePage<T extends { id: string }>(
+export async function sharePage<T extends { id: string }>(
   pq: PageQuery,
   kind: Kind,
-  load: (ids: string[]) => T[],
+  load: (ids: string[]) => Promise<T[]>,
 ) {
-  const { items, total, error } = searchShares(pq, {}, kind);
+  const { items, total, error } = await searchShares(pq, {}, kind);
   const ids = items.map((item) => item.resource);
-  const rows = new Map((ids.length ? load(ids) : []).map((row) => [row.id, row]));
+  const rows = new Map((ids.length ? await load(ids) : []).map((row) => [row.id, row]));
   return { total, error, rows: ids.map((id) => rows.get(id)!) };
 }

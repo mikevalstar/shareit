@@ -36,18 +36,23 @@ export function finishLink(row: Link, fields: Set<Field>, needsPreview: boolean,
   const active = token ? drafts.get(token) : undefined;
   const draft = active?.target === row.target ? active.draft : undefined;
   jobs.set(row.id, fields);
-  const current = () => {
-    const saved = db.select().from(schema.shortlinks).where(eq(schema.shortlinks.id, row.id)).get();
+  const current = async () => {
+    const saved = await db
+      .select()
+      .from(schema.shortlinks)
+      .where(eq(schema.shortlinks.id, row.id))
+      .get();
     if (saved?.target === row.target && !isExpired(saved.expiresAt)) return saved;
   };
   const run = async () => {
     const signal = AbortSignal.timeout(95000);
     if (needsPreview) {
       const preview = await linkPreview(row.target, signal).catch(() => null);
-      const saved = current();
+      const saved = await current();
       if (!saved) return;
       if (preview) {
-        db.update(schema.shortlinks)
+        await db
+          .update(schema.shortlinks)
           .set({
             pageTitle: saved.pageTitle || preview.title || null,
             image: saved.image || preview.image || null,
@@ -60,7 +65,7 @@ export function finishLink(row: Link, fields: Set<Field>, needsPreview: boolean,
           .run();
       }
     }
-    const saved = current();
+    const saved = await current();
     if (!saved) return;
     if (!previewImage(saved)) void queueThumbnail(saved);
     if (!fields.size) return;
@@ -74,14 +79,14 @@ export function finishLink(row: Link, fields: Set<Field>, needsPreview: boolean,
         },
         signal,
       ));
-    const latest = current();
+    const latest = await current();
     if (!latest) return;
     const changes: Partial<Link> = {};
     for (const name of fields) {
       if (latest[name] === saved[name]) changes[name] = result[name];
     }
     if (Object.keys(changes).length)
-      db.update(schema.shortlinks).set(changes).where(eq(schema.shortlinks.id, row.id)).run();
+      await db.update(schema.shortlinks).set(changes).where(eq(schema.shortlinks.id, row.id)).run();
   };
   void run()
     .catch(() => console.warn("Link metadata generation failed for", row.id))

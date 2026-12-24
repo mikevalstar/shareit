@@ -76,8 +76,8 @@ app.post("/login", async (c) => {
   await createSession(c);
   return c.redirect("/admin");
 });
-app.post("/logout", (c) => {
-  destroySession(c);
+app.post("/logout", async (c) => {
+  await destroySession(c);
   return c.redirect("/");
 });
 

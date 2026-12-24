@@ -9,7 +9,7 @@ const { events } = schema;
 const month = new Date().toISOString().slice(0, 7);
 const url = `https://download.db-ip.com/free/dbip-city-lite-${month}.mmdb.gz`;
 
-const pending = db
+const pending = await db
   .select({ id: events.id, ip: events.ip })
   .from(events)
   .where(and(isNotNull(events.ip), isNull(events.country)))
@@ -47,11 +47,11 @@ function locate(ip: string) {
 
 const locations = new Map<string, ReturnType<typeof locate>>();
 let filled = 0;
-db.transaction((tx) => {
+await db.transaction(async (tx) => {
   for (const { id, ip } of pending) {
     const location = locations.getOrInsertComputed(ip!, locate);
     if (!location) continue;
-    tx.update(events).set(location).where(eq(events.id, id)).run();
+    await tx.update(events).set(location).where(eq(events.id, id)).run();
     filled++;
   }
 });

@@ -49,7 +49,8 @@ bun run build            # build minified Tailwind CSS to public/app.css
 
 bun run db:push          # apply schema directly to SQLite (dev; drizzle-kit via @libsql/client)
 bun run db:generate      # generate migration SQL from schema diff
-bun run db:migrate       # apply drizzle/ migrations via bun:sqlite (src/scripts/migrate.ts)
+bun run db:migrate       # apply local or Turso migrations (src/scripts/migrate.ts)
+bun run db:transfer <source.db> <new.db>  # prepare an offline copy for turso db import --tursodb
 
 bun run backfill-locations   # one-off: locate old events from their IPs (downloads DB-IP City Lite)
 
@@ -77,7 +78,7 @@ Required env vars: `ADMIN_PASSWORD_HASH`, `PUBLIC_URL` (used to render full URLs
 
 ## Architecture
 
-shareit is a single-user personal sharing app with resource types — short links, sites, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; SQLite via Drizzle with the **`bun:sqlite`** driver (not `better-sqlite3`, which doesn't run under Bun).
+shareit is a single-user personal sharing app with resource types — short links, sites, files, code snippets, plans, polls, and photo albums — each tracked via a shared event log. Server-side rendered with Hono's JSX renderer; Drizzle with `@libsql/client` for local SQLite or hosted Turso Database (Rust). Keep worktrees and tests local. See the [transfer instructions](README.md#switch-to-turso-database-rust) for remote setup.
 
 ### Layout
 
@@ -86,7 +87,7 @@ src/
   index.tsx           Hono app entry: mounts routes, handles /, /login, /logout
   db/
     schema.ts         Drizzle schema (shortlinks, sites, files, snippets, plans, polls, voters, events, sessions, …)
-    index.ts          bun:sqlite + drizzle client (WAL + foreign_keys enabled)
+    index.ts          async Drizzle client for SQLite or Turso
   lib/
     auth.ts           argon2 verify, session create/destroy, requireAuth middleware
     track.ts          inserts a row into `events` for every public hit
@@ -126,7 +127,7 @@ src/
     plan-runtime.js   browser claude.use("db") shim inlined into dynamic plans
   scripts/
     hash-password.ts  CLI: argon2id hash with $ pre-escaped for .env
-    migrate.ts        applies drizzle/ migrations with the bun:sqlite migrator
+    migrate.ts        applies migrations, skipping SQLite FTS5 on Turso
     backfill-locations.ts  one-off: fills event locations recorded before the Cloudflare headers
 ```
 

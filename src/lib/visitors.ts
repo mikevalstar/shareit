@@ -102,11 +102,11 @@ function groupPlaces(visits: Visit[], level: VisitorFilters["level"]): Place[] {
     .sort((a, b) => b.views - a.views || b.lastAt - a.lastAt);
 }
 
-export function loadVisitors(filters: VisitorFilters, currentIp: string | null, now: Date) {
+export async function loadVisitors(filters: VisitorFilters, currentIp: string | null, now: Date) {
   const since =
     filters.days === "all" ? 0 : Math.floor(now.getTime() / 1000) - Number(filters.days) * 86400;
   // Photo events count towards their album.
-  const rows = db.all<Row>(sql`
+  const rows = await db.all<Row>(sql`
     SELECT e.id, e.action, e.ip, e.user_agent userAgent, e.referer, e.country, e.region, e.city,
       e.lat, e.lon, e.created_at at, s.kind, s.resource, s.slug, s.label
     FROM events e

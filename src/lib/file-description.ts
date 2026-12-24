@@ -61,7 +61,8 @@ export function enqueueDescription(file: FileShare, regenerate = false) {
       if (!current()) return;
       const files = schema.files;
       // Preserve edits made while inference was running.
-      db.update(files)
+      await db
+        .update(files)
         .set(draft)
         .where(
           and(

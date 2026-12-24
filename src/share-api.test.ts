@@ -16,9 +16,11 @@ delete process.env.AUTO_TAGS;
 process.env.FILE_MAX_BYTES = "1024";
 process.env.PUBLIC_URL = "https://share.test";
 
+delete process.env.TURSO_DB_URL;
+delete process.env.TURSO_DB_TOKEN;
 const { db } = await import("@/db");
-const { migrate } = await import("drizzle-orm/bun-sqlite/migrator");
-migrate(db, { migrationsFolder: join(import.meta.dir, "../drizzle") });
+const { migrate } = await import("drizzle-orm/libsql/migrator");
+await migrate(db, { migrationsFolder: join(import.meta.dir, "../drizzle") });
 await import("./plan-data-cases");
 const { getOrCreateShareKey } = await import("@/lib/share-key");
 const app = (await import("@/index")).default;
@@ -26,8 +28,8 @@ const app = (await import("@/index")).default;
 const SITE = "https://share.test";
 let key = "";
 
-beforeAll(() => {
-  key = getOrCreateShareKey();
+beforeAll(async () => {
+  key = await getOrCreateShareKey();
 });
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
@@ -89,7 +91,8 @@ test("new libraries start with 100 distinct tags", async () => {
   expect(new Set(tags.map((t) => t.name)).size).toBe(100);
   expect(tags.map((t) => t.name)).toContain("night-photography");
   const { groups, library } = await import("@/lib/tags");
-  expect(groups().map((g) => library().filter((t) => t.groupId === g.id).length)).toEqual(
+  const items = await library();
+  expect((await groups()).map((g) => items.filter((t) => t.groupId === g.id).length)).toEqual(
     Array(10).fill(10),
   );
 });
@@ -825,7 +828,10 @@ test("the shared inbox limit and notifications count only accepted files", async
     const form = upload("note.txt", content, "text/plain");
     const headers = { "X-Forwarded-For": `192.0.2.${i}` };
     const req = new Request("http://localhost/inbox", { method: "POST", headers, body: form });
-    return (await app.fetch(req)).headers.get("location");
+    const response = await app.fetch(req);
+    // Let the background notification finish its local DB reads and mocked fetch.
+    await Bun.sleep(0);
+    return response.headers.get("location");
   };
   const endpoint = "https://web.push.apple.com/test-device";
   const path = "/admin/inbox/push";
@@ -992,11 +998,7 @@ describe("sites", () => {
     expect((await visit(`${site.url}missing`)).status).toBe(404);
     const { schema } = await import("@/db");
     expect(
-      db
-        .select()
-        .from(schema.events)
-        .all()
-        .filter((e) => e.resourceId === site.id),
+      (await db.select().from(schema.events).all()).filter((e) => e.resourceId === site.id),
     ).toHaveLength(2);
     const next = await json(
       await call("POST", "/api/sites", { form: await bundle("other", { "index.html": "Other" }) }),
@@ -1037,11 +1039,7 @@ describe("sites", () => {
     expect((await visit(`${site.url}old.css`)).status).toBe(404);
     const { schema } = await import("@/db");
     expect(
-      db
-        .select()
-        .from(schema.events)
-        .all()
-        .filter((e) => e.resourceId === site.id),
+      (await db.select().from(schema.events).all()).filter((e) => e.resourceId === site.id),
     ).toHaveLength(3);
     expect(await readdir(root)).toHaveLength(1);
     const builds = await Promise.all(
@@ -1652,7 +1650,8 @@ describe("admin thumbnails", () => {
     const id = "thumbnail-inbox";
     const storagePath = join(dir, "notes.csv");
     await Bun.write(storagePath, "a,b");
-    db.insert(schema.inbox)
+    await db
+      .insert(schema.inbox)
       .values({ id, filename: "notes.csv", size: 3, mime: "text/csv", storagePath })
       .run();
     expect((await call("GET", "/admin/thumbnails/inbox/" + id)).status).toBe(302);
@@ -1665,13 +1664,16 @@ describe("admin thumbnails", () => {
       height: 216,
       format: "webp",
     });
-    expect(db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get()?.readAt).toBeNull();
+    expect(
+      (await db.select().from(schema.inbox).where(eq(schema.inbox.id, id)).get())?.readAt,
+    ).toBeNull();
   });
 
   test("protected plans render a lock without opening the plan file", async () => {
     const { schema } = await import("@/db");
     const id = "thumbnail-plan";
-    db.insert(schema.plans)
+    await db
+      .insert(schema.plans)
       .values({
         id,
         slug: id,
@@ -1815,13 +1817,13 @@ test("admin tag groups preserve favorites and deduplicate filtered items", async
     request("/admin/tags" + path, { method: "POST", headers, body: new URLSearchParams(data) });
   const group = { action: "save", name: "Test collection", position: "0", color: "#123456" };
   expect((await post("/groups", group)).status).toBe(302);
-  const id = String(groups()[0]!.id);
-  expect(groups()[0]?.name).toBe(group.name);
+  const id = String((await groups())[0]!.id);
+  expect((await groups())[0]?.name).toBe(group.name);
   expect((await post("/groups", group)).status).toBe(400);
   expect(
     (await post("/groups", { ...group, id, position: "2", name: "Favorites test" })).status,
   ).toBe(302);
-  expect(groups()[2]?.name).toBe("Favorites test");
+  expect((await groups())[2]?.name).toBe("Favorites test");
   const uploadResult = await request("/api/files", {
     method: "POST",
     headers: { "X-Share-Key": key, "X-Share-Tags": '["test-a","test-b"]' },
@@ -1832,27 +1834,28 @@ test("admin tag groups preserve favorites and deduplicate filtered items", async
   const body = new URLSearchParams({ action: "move", groupId: id });
   for (const tag of ["test-a", "test-b"]) body.append("tags[]", tag);
   expect((await request("/admin/tags", { method: "POST", headers, body })).status).toBe(302);
-  expect(library().filter((t) => String(t.groupId) === id)).toHaveLength(2);
+  expect((await library()).filter((t) => String(t.groupId) === id)).toHaveLength(2);
   const edit = { action: "save", tag: "test-a", name: "test-a", groupId: id };
-  const iconOf = (name: string) => library().find((t) => t.name === name)?.resolvedIcon;
-  expect(iconOf("test-a")).toBe("folder");
+  const iconOf = async (name: string) =>
+    (await library()).find((t) => t.name === name)?.resolvedIcon;
+  expect(await iconOf("test-a")).toBe("folder");
   expect((await post("", { ...edit, icon: "unknown-icon" })).status).toBe(400);
   expect((await post("", { ...edit, icon: "rocket" })).status).toBe(302);
   expect((await post("/groups", { ...group, id, icon: "camera" })).status).toBe(302);
-  expect(iconOf("test-a")).toBe("rocket");
-  expect(iconOf("test-b")).toBe("camera");
+  expect(await iconOf("test-a")).toBe("rocket");
+  expect(await iconOf("test-b")).toBe("camera");
   const filePage = await (await request("/admin/files?q=group-example", { headers })).text();
   expect(filePage).toContain('data-icon-name="rocket"');
   expect(filePage).toContain('data-icon-name="camera"');
   expect((await post("", { ...edit, icon: "" })).status).toBe(302);
-  expect(iconOf("test-a")).toBe("camera");
+  expect(await iconOf("test-a")).toBe("camera");
   expect((await request("/admin/tags/icons?q=coffee")).status).toBe(302);
   const choices = await (await request("/admin/tags/icons?q=coffee", { headers })).text();
   expect(choices).toContain('data-choice="coffee"');
   const results = await (await request("/admin/tags?items=&group=" + id, { headers })).text();
   expect(results.match(/group-example.txt/g)).toHaveLength(1);
   expect((await post("/groups", { action: "delete", id })).status).toBe(302);
-  expect(library().find((t) => t.name === "test-a")).toMatchObject({
+  expect((await library()).find((t) => t.name === "test-a")).toMatchObject({
     favorite: 1,
     resolvedIcon: null,
     groupId: null,
@@ -1864,7 +1867,7 @@ test("admin tag groups preserve favorites and deduplicate filtered items", async
 test("shared tags support uploads, admin corrections and Ollama regeneration", async () => {
   const { runTagJob } = await import("@/lib/tags");
   const { schema } = await import("@/db");
-  db.delete(schema.tagJobs).run();
+  await db.delete(schema.tagJobs).run();
   const headers = { "X-Api-Key": "temporary-admin-test-key" };
   const admin = (data: Record<string, string>) =>
     request("/admin/tags", { method: "POST", headers, body: new URLSearchParams(data) });
@@ -1884,11 +1887,7 @@ test("shared tags support uploads, admin corrections and Ollama regeneration", a
   const tags = async () => (await json(await call("GET", path))).tags;
   expect(await tags()).toEqual([{ tag: "garden", source: "agent" }]);
   expect((await call("GET", "/api/tags")).headers.get("cache-control")).toBe("no-store");
-  const fileRow = db
-    .select()
-    .from(schema.files)
-    .all()
-    .find((f) => f.slug === file.slug)!;
+  const fileRow = (await db.select().from(schema.files).all()).find((f) => f.slug === file.slug)!;
   const editor = "/admin/item-tags/files/" + fileRow.id;
   const edit = (data: Record<string, string>) =>
     request(editor, { method: "POST", headers, body: new URLSearchParams(data) });
@@ -1979,20 +1978,18 @@ test("shared tags support uploads, admin corrections and Ollama regeneration", a
     await edit({ action: "queue" });
     await runTagJob();
     expect(await tags()).toEqual([{ tag: "owner", source: "manual" }]);
-    expect(db.select().from(schema.tagJobs).get()?.status).toBe("failed");
+    expect((await db.select().from(schema.tagJobs).get())?.status).toBe("failed");
     await bulk("retry");
-    expect(db.select().from(schema.tagJobs).get()?.status).toBe("pending");
+    expect((await db.select().from(schema.tagJobs).get())?.status).toBe("pending");
     const protectedPlan = await json(
       await call("POST", "/api/plans", {
         json: { html: "<title>Secret</title>", password: "password" },
       }),
     );
     await bulk("backfill");
-    const plan = db
-      .select()
-      .from(schema.plans)
-      .all()
-      .find((p) => p.slug === protectedPlan.slug)!;
+    const plan = (await db.select().from(schema.plans).all()).find(
+      (p) => p.slug === protectedPlan.slug,
+    )!;
     const protectedEditor = "/admin/item-tags/plans/" + plan.id;
     expect(await (await request(protectedEditor, { headers })).text()).not.toContain("Auto-tag");
     expect(
@@ -2004,13 +2001,9 @@ test("shared tags support uploads, admin corrections and Ollama regeneration", a
         })
       ).status,
     ).toBe(400);
-    expect(
-      db
-        .select()
-        .from(schema.tagJobs)
-        .all()
-        .some((j) => j.resource === plan.id),
-    ).toBe(false);
+    expect((await db.select().from(schema.tagJobs).all()).some((j) => j.resource === plan.id)).toBe(
+      false,
+    );
   } finally {
     server.stop(true);
     if (previous === undefined) delete process.env.OLLAMA_URL;
@@ -2054,7 +2047,7 @@ describe("share metadata search", () => {
   });
 
   test("ranks exact titles, partial titles, tags and descriptions and filters by UTC date", async () => {
-    db.$client.exec(`
+    await db.$client.executeMultiple(`
       INSERT INTO files(id,slug,filename,description,mime,size,storage_path,created_at,expires_at) VALUES
         ('ridge','ridge_42','IMG_42.jpg','Glacial lakes at sunset, 50% ice','image/jpeg',10,'private-path',unixepoch('2025-02-01'),1);
       INSERT INTO shortlinks(id,slug,title,page_title,target,created_at) VALUES
@@ -2072,6 +2065,7 @@ describe("share metadata search", () => {
       "ridge_42",
     ]);
     expect(await slugs(SITE + "/f/ridge_42")).toEqual(["ridge_42"]);
+    expect(await slugs(SITE + "/f/ridge_42/?utm_source=chat#photo")).toEqual(["ridge_42"]);
     expect(await slugs("alpine example.org/b")).toEqual(["ridge-travel"]);
     expect(await slugs("sunset 50% ridge_42 lakes")).toEqual(["ridge_42"]);
     expect(await slugs('tag:"ice fields" type:image 42')).toEqual(["ridge_42"]);
@@ -2103,16 +2097,18 @@ describe("share metadata search", () => {
       ).text();
       expect(html).toContain("IMG_42.jpg");
     }
-    db.$client.exec("UPDATE tags SET name='polar' WHERE name='glacial'");
+    await db.$client.executeMultiple("UPDATE tags SET name='polar' WHERE name='glacial'");
     expect(await slugs("polar type:link")).toEqual(["ridge-tag"]);
-    db.$client.exec("UPDATE resource_tags SET source='dismissed' WHERE tag='polar'");
+    await db.$client.executeMultiple(
+      "UPDATE resource_tags SET source='dismissed' WHERE tag='polar'",
+    );
     expect(await slugs("polar type:link")).toEqual([]);
-    db.$client.exec(
+    await db.$client.executeMultiple(
       "DELETE FROM tags WHERE name='ice fields'; UPDATE files SET description='Cascades' WHERE id='ridge'",
     );
     expect(await slugs("fields ridge_42")).toEqual([]);
     expect(await slugs("cascades ridge_42")).toEqual(["ridge_42"]);
-    db.$client.exec("DELETE FROM files WHERE id='ridge'");
+    await db.$client.executeMultiple("DELETE FROM files WHERE id='ridge'");
     expect(await slugs("cascades ridge_42")).toEqual([]);
     expect(await slugs("glacial")).toEqual(["ridge-title", "ridge-travel"]);
   });
@@ -2123,32 +2119,51 @@ describe("share metadata search", () => {
         json: { html: "<title>Arctic proposal</title><p>unindexednarwhal</p>", tags: ["frozen"] },
       }),
     );
+    expect(await slugs(SITE + "/p/" + plan.slug + ".html#section")).toEqual([String(plan.slug)]);
     expect(await slugs("type:plan frozen arctic")).toEqual([String(plan.slug)]);
-    db.$client.exec(`
+    await db.$client.executeMultiple(`
       INSERT INTO snippets(id,slug,title) VALUES ('arctic','arctic-code','Example');
       INSERT INTO snippet_files(id,snippet_id,filename,language,content) VALUES ('arctic','arctic','icecap.py','python','unindexednarwhal');
       INSERT INTO inbox(id,filename,mime,size,storage_path) VALUES ('narwhal','unindexednarwhal','text/plain',1,'private');
     `);
     expect(await slugs("type:snippet python icecap")).toEqual(["arctic-code"]);
     expect(await slugs("unindexednarwhal")).toEqual([]);
-    db.$client.exec(
+    await db.$client.executeMultiple(
       "UPDATE snippet_files SET filename='tundra.rb',language='ruby' WHERE id='arctic'",
     );
     expect(await slugs("icecap.py")).toEqual([]);
     expect(await slugs("tundra ruby")).toEqual(["arctic-code"]);
-    db.$client.exec("DELETE FROM snippet_files WHERE id='arctic'");
+    await db.$client.executeMultiple("DELETE FROM snippet_files WHERE id='arctic'");
     expect(await slugs("tundra ruby")).toEqual([]);
-    db.$client.exec("INSERT INTO share_fts(share_fts,rank) VALUES('integrity-check',1)");
+    await db.$client.executeMultiple(
+      "INSERT INTO share_fts(share_fts,rank) VALUES('integrity-check',1)",
+    );
+  });
+
+  test("prefers a full title prefix, then a contiguous phrase, then scattered terms", async () => {
+    await db.$client.executeMultiple(`
+      INSERT INTO polls(id,slug,title,created_at) VALUES
+        ('fern1','fern-one','Fern walk times',1),
+        ('fern2','fern-two','A fern walk',2),
+        ('fern3','fern-three','Walk through the fern garden',3),
+        ('fern4','fern-four','Fern walk',0);
+    `);
+    expect(await slugs("FERN walk")).toEqual(["fern-four", "fern-one", "fern-two", "fern-three"]);
+    expect(await slugs('"fern walk"')).toEqual(["fern-four", "fern-one", "fern-two"]);
   });
 
   test("uses stable pagination with tied dates", async () => {
-    db.$client.exec(`
+    await db.$client.executeMultiple(`
       WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<51)
       INSERT INTO polls(id,slug,title,created_at) SELECT 'paging'||n,'paging'||n,'PaginatedSurvey',1 FROM nums;
     `);
     const first = await search("paginatedsurvey");
     const second = await search("paginatedsurvey", { page: "2" });
     expect(first).toMatchObject({ total: 51, page: 1, pageSize: 50 });
+    expect(await search("paginatedsurvey", { page: "3" })).toMatchObject({
+      total: 51,
+      results: [],
+    });
     expect(first.results.length).toBe(50);
     expect(second.results.length).toBe(1);
     expect(new Set([...first.results, ...second.results].map((r) => r.slug)).size).toBe(51);

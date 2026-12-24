@@ -1,9 +1,10 @@
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq } from "drizzle-orm";
 import { lstat } from "node:fs/promises";
 
 const env = process.env;
 if (
+  env.TURSO_DB_URL ||
   env.SHAREIT_WORKTREE !== "1" ||
   env.NODE_ENV !== "development" ||
   !env.PORT ||
@@ -22,12 +23,12 @@ for (const path of ["data", env.DB_PATH, "uploads", "uploads/inbox"]) {
 
 const { db, schema: s } = await import("@/db");
 const { addPhoto } = await import("@/lib/photos");
-migrate(db, { migrationsFolder: "./drizzle" });
+await migrate(db, { migrationsFolder: "./drizzle" });
 const key = "worktree_seed_v1";
 const ago = (days: number) => new Date(Date.now() - days * 86400000);
 
-async function seed() {
-  if (db.select().from(s.settings).where(eq(s.settings.key, key)).get()) return;
+await db.transaction(async (tx) => {
+  if (await tx.select().from(s.settings).where(eq(s.settings.key, key)).get()) return;
 
   const notes = "Lake loop packing list\n\n- Water filter\n- Headlamp\n- Tripod\n";
   const html = (title: string, body: string) =>
@@ -44,7 +45,8 @@ async function seed() {
   const planPath = "uploads/inbox/plans/weekend23456.html";
   const sitePath = "uploads/sites/field-notes/index.html";
 
-  db.insert(s.shortlinks)
+  await tx
+    .insert(s.shortlinks)
     .values([
       {
         id: "guide",
@@ -71,7 +73,8 @@ async function seed() {
       },
     ])
     .run();
-  db.insert(s.sites)
+  await tx
+    .insert(s.sites)
     .values({
       id: "field-notes",
       slug: "field-notes",
@@ -81,7 +84,8 @@ async function seed() {
       createdAt: ago(7),
     })
     .run();
-  db.insert(s.plans)
+  await tx
+    .insert(s.plans)
     .values({
       id: "weekend",
       slug: "weekend23456",
@@ -91,7 +95,8 @@ async function seed() {
       createdAt: ago(3),
     })
     .run();
-  db.insert(s.files)
+  await tx
+    .insert(s.files)
     .values({
       id: "packing",
       slug: "packing",
@@ -108,7 +113,8 @@ async function seed() {
     ["weather", "Rain expected on Sunday.", 3],
   ] as const) {
     const storagePath = `uploads/inbox/${id}.txt`;
-    db.insert(s.inbox)
+    await tx
+      .insert(s.inbox)
       .values({
         id,
         filename: id + ".txt",
@@ -122,7 +128,8 @@ async function seed() {
       .run();
   }
 
-  db.insert(s.snippets)
+  await tx
+    .insert(s.snippets)
     .values({
       id: "distance",
       slug: "distance",
@@ -131,7 +138,8 @@ async function seed() {
       createdAt: ago(5),
     })
     .run();
-  db.insert(s.snippetFiles)
+  await tx
+    .insert(s.snippetFiles)
     .values([
       {
         id: "convert",
@@ -151,7 +159,8 @@ async function seed() {
     ])
     .run();
 
-  db.insert(s.albums)
+  await tx
+    .insert(s.albums)
     .values({
       id: "outdoors",
       slug: "outdoors",
@@ -164,26 +173,31 @@ async function seed() {
     await addPhoto(
       "outdoors",
       new File([Bun.file("public/" + filename)], filename, { type: "image/webp" }),
+      tx,
     );
   }
 
   const voters = ["Sam", "Avery", "Robin", "Jo"];
-  db.insert(s.voters)
+  await tx
+    .insert(s.voters)
     .values(voters.map((name) => ({ id: name, name, createdAt: ago(4) })))
     .run();
   for (const [id, title, options] of [
     ["trail", "Which hike should we take?", ["Lake loop", "Ridge trail", "Lighthouse walk"]],
     ["lunch", "Where should we stop for lunch?", ["North dock", "Lookout"]],
   ] as const) {
-    db.insert(s.polls)
+    await tx
+      .insert(s.polls)
       .values({ id, slug: id, title, createdAt: ago(4), closesAt: id === "lunch" ? ago(1) : null })
       .run();
-    db.insert(s.pollOptions)
+    await tx
+      .insert(s.pollOptions)
       .values(
         options.map((content, position) => ({ id: id + position, pollId: id, content, position })),
       )
       .run();
-    db.insert(s.pollVotes)
+    await tx
+      .insert(s.pollVotes)
       .values(
         voters.map((voterId, i) => ({
           pollId: id,
@@ -204,7 +218,7 @@ async function seed() {
     ["plans", "weekend", "itinerary"],
     ["sites", "field-notes", "travel"],
   ] as const) {
-    db.insert(s.resourceTags).values({ kind, resource, tag, source: "manual" }).run();
+    await tx.insert(s.resourceTags).values({ kind, resource, tag, source: "manual" }).run();
   }
   const browser =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36";
@@ -265,7 +279,8 @@ async function seed() {
     ["plan", "weekend", "view", 4],
     ["site", "field-notes", "view", 24],
   ] as const) {
-    db.insert(s.events)
+    await tx
+      .insert(s.events)
       .values(
         Array.from({ length: count }, (_, i) => ({
           kind,
@@ -277,18 +292,8 @@ async function seed() {
       )
       .run();
   }
-  db.insert(s.settings).values({ key, value: "complete" }).run();
-}
-
-// The photo importer is asynchronous, so hold a transaction on this CLI's sole connection.
-db.$client.exec("BEGIN IMMEDIATE");
-try {
-  await seed();
-  db.$client.exec("COMMIT");
-} catch (error) {
-  db.$client.exec("ROLLBACK");
-  throw error;
-}
+  await tx.insert(s.settings).values({ key, value: "complete" }).run();
+});
 console.log(
   `Worktree ready at ${env.PUBLIC_URL}. Run bun dev and sign in with WORKTREE_PASSWORD from .env.`,
 );

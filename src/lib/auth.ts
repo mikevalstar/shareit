@@ -22,7 +22,7 @@ export async function verifyPassword(password: string): Promise<boolean> {
 export async function createSession(c: Context) {
   const id = newId();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  db.insert(schema.sessions).values({ id, expiresAt }).run();
+  await db.insert(schema.sessions).values({ id, expiresAt }).run();
   setCookie(c, COOKIE, id, {
     httpOnly: true,
     sameSite: "Lax",
@@ -32,9 +32,9 @@ export async function createSession(c: Context) {
   });
 }
 
-export function destroySession(c: Context) {
+export async function destroySession(c: Context) {
   const sid = getCookie(c, COOKIE);
-  if (sid) db.delete(schema.sessions).where(eq(schema.sessions.id, sid)).run();
+  if (sid) await db.delete(schema.sessions).where(eq(schema.sessions.id, sid)).run();
   deleteCookie(c, COOKIE, { path: "/" });
 }
 
@@ -50,7 +50,7 @@ export async function isAuthed(c: Context): Promise<boolean> {
   const sid = getCookie(c, COOKIE);
   if (!sid) return false;
   const now = new Date();
-  const row = db
+  const row = await db
     .select()
     .from(schema.sessions)
     .where(and(eq(schema.sessions.id, sid), gt(schema.sessions.expiresAt, now)))
