@@ -1,3 +1,4 @@
+import { fullUrl } from "@/lib/config";
 import { videoTypes } from "@/lib/videos";
 import { directDownload } from "@/lib/download";
 import { storedFile } from "@/lib/storage";
@@ -18,6 +19,24 @@ import { Dashboard, Settings } from "@/views/pages";
 
 export const admin = new Hono();
 admin.use("*", requireAuth);
+
+admin.get("/palette", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const { q } = readPageQuery(c);
+  const { items, error, total } = await searchShares({ q, page: 1, offset: 0, limit: q ? 10 : 5 });
+  return c.json({
+    error,
+    total,
+    shares: items.map(({ kind, video, label, slug }) => {
+      const type = video ? "video" : shareKinds[kind];
+      return {
+        label: label || slug,
+        type: type === "shortlink" ? "link" : type,
+        url: fullUrl(type, slug),
+      };
+    }),
+  });
+});
 
 admin.get("/settings", async (c) => {
   c.header("Cache-Control", "private, no-store");

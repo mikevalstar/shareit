@@ -2435,6 +2435,12 @@ describe("video shares", () => {
       "clip.mp4",
     );
     expect(await (await request("/admin?q=" + slug, { headers })).text()).toContain(SITE + path);
+    expect((await request("/admin/palette")).status).toBe(302);
+    const palette = await request("/admin/palette?q=" + slug, { headers });
+    expect(palette.headers.get("cache-control")).toBe("private, no-store");
+    expect(await palette.json()).toMatchObject({
+      shares: [{ type: "video", url: SITE + path }],
+    });
     const page = await (await request(path)).text();
     expect(page).toContain("video.core.min.js?v=");
     expect(page).toContain("video-js.min.css?v=");

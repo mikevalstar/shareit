@@ -1,3 +1,4 @@
+import { CommandPalette } from "@/components/command-palette";
 import { InboxFileDialog } from "@/components/inbox-file-dialog";
 import { ItemTagsDialog } from "@/components/item-tags";
 import type { FC, PropsWithChildren } from "hono/jsx";
@@ -68,8 +69,9 @@ const SettingsLink: FC<{ active?: NavKey; mobile?: boolean }> = ({ active, mobil
 
 const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
   <header class="sticky top-0 z-50 border-b border-border bg-bg/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-    <div class="mx-auto flex h-16 max-w-[1248px] items-center justify-between gap-4 px-4 sm:h-[76px] sm:px-8">
+    <div class="mx-auto flex h-16 max-w-[1248px] items-center justify-between gap-2 px-4 sm:h-[76px] sm:px-8">
       <Brand href="/admin" />
+      <CommandPalette pages={NAV_ITEMS} />
       <details id="mobile-nav" class="group relative xl:hidden">
         <summary
           aria-label="Menu"
@@ -99,7 +101,7 @@ const Navigation: FC<{ active?: NavKey }> = ({ active }) => (
       <nav aria-label="Main" class="hidden items-center gap-1 xl:flex">
         <NavLinks active={active} />
       </nav>
-      <form method="post" action="/logout" class="hidden items-center gap-1 xl:flex">
+      <form method="post" action="/logout" class="order-2 hidden items-center gap-1 xl:flex">
         <SettingsLink active={active} />
         <button
           class="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-text-muted hover:text-primary"
@@ -118,7 +120,7 @@ const NavLinks: FC<{ active?: NavKey; mobile?: boolean }> = ({ active, mobile })
       <a
         href={item.href}
         aria-current={active === item.key ? "page" : undefined}
-        class={`flex items-center gap-3 text-sm font-semibold text-text-muted hover:bg-muted-bg hover:text-text aria-[current]:bg-primary-light aria-[current]:text-primary ${mobile ? "rounded-xl px-4 py-3" : "rounded-full px-3 py-2 xl:px-4"}`}
+        class={`flex items-center gap-3 text-sm font-semibold text-text-muted hover:bg-muted-bg hover:text-text aria-[current]:bg-primary-light aria-[current]:text-primary ${mobile ? "rounded-xl px-4 py-3" : "rounded-full px-3 py-2"}`}
       >
         {mobile && <item.icon size={18} />}
         {item.label}
