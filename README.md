@@ -323,7 +323,7 @@ See [the tags guide](src/assets/llms/tags.txt) for listing and adding tags to ex
 Run `bun run db:migrate` to migrate existing plan tags and install SQLite triggers for queueing
 and cleanup. Schema push alone does not install triggers. New uploads queue background work
 for Ollama. Album photos use the vision model (`OLLAMA_IMAGE_MODEL`, falling back to
-`OLLAMA_LINK_MODEL`) with a metadata-free JPEG preview up to 1024 px, the filename and
+`OLLAMA_LINK_MODEL`) with a metadata-free JPEG preview up to 384 px, the filename and
 album title. Other shares use the text model with bounded metadata such as titles,
 filenames, descriptions and link hostname/path. Tagging never sends originals, EXIF or votes.
 Inbox and protected plans are excluded from automatic jobs. Set `AUTO_TAGS=off` to pause the

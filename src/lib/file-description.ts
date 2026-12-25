@@ -31,12 +31,12 @@ export async function describeImage(path: string, regenerate: boolean) {
   );
 }
 
-export async function imagePreview(path: string) {
+export async function imagePreview(path: string, edge = 1024) {
   const preview = await sharp(Buffer.from(await storedFile(path).arrayBuffer()), {
     limitInputPixels: 48_000_000,
   })
     .rotate()
-    .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+    .resize(edge, edge, { fit: "inside", withoutEnlargement: true })
     .flatten({ background: "white" })
     .timeout({ seconds: 5 })
     .jpeg({ quality: 85 })

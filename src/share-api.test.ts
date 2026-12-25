@@ -2525,7 +2525,7 @@ test("album photo auto-tagging uses a stripped JPEG and the vision model", async
     expect(prompt).not.toContain("private-artist");
     expect(images).toHaveLength(1);
     const preview = await sharp(Buffer.from(images[0], "base64")).metadata();
-    expect(preview).toMatchObject({ format: "jpeg", width: 1024, height: 512 });
+    expect(preview).toMatchObject({ format: "jpeg", width: 384, height: 192 });
     expect(preview.exif).toBeUndefined();
     expect((await json(await call("GET", "/api/tags/photos/" + photo.id))).tags).toEqual([
       { tag: "ocean", source: "auto" },
