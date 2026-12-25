@@ -2520,6 +2520,7 @@ test("album photo auto-tagging uses a stripped JPEG and the vision model", async
     await runTagJob();
     const { images, prompt, model: selected } = JSON.parse(body);
     expect(selected).toBe("test-vision");
+    expect(JSON.parse(prompt).allowed).toContain("ocean");
     expect(prompt).toContain("Vacation");
     expect(prompt).toContain("IMG_001.jpg");
     expect(prompt).not.toContain("private-artist");

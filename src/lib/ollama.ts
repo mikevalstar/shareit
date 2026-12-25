@@ -19,7 +19,7 @@ export async function generateDraft<T extends z.ZodObject>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     redirect: "error",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(image ? 300_000 : 60_000)]),
     body: JSON.stringify({
       model: image ? imageModel : textModel,
       images: image ? [image] : undefined,
