@@ -218,7 +218,7 @@ export const Settings: FC<{
               name="action"
               value="backfill"
               variant="ghost"
-              onclick="return confirm('Send metadata for all eligible untagged shares to Ollama?')"
+              onclick="return confirm('Send metadata and album photo previews for eligible untagged shares to Ollama?')"
             >
               Tag untagged shares
             </Button>
@@ -234,7 +234,8 @@ export const Settings: FC<{
         )}
       </form>
       <p class="mt-2 text-sm text-text-muted">
-        Ollama uses share metadata to select existing tags only. Manage the vocabulary in{" "}
+        Ollama selects existing tags using share metadata. For album photos, it also receives a
+        preview with EXIF data removed. Manage the vocabulary in{" "}
         <a class="text-primary underline" href="/admin/tags">
           Tags
         </a>

@@ -2486,3 +2486,55 @@ describe("video shares", () => {
     expect(await (await request("/f/" + slug)).text()).toBe(content);
   });
 });
+
+test("album photo auto-tagging uses a stripped JPEG and the vision model", async () => {
+  const sharp = (await import("sharp")).default;
+  const { schema } = await import("@/db");
+  const { runTagJob } = await import("@/lib/tags");
+  await call("POST", "/api/tags", { json: { name: "ocean" } });
+  await call("POST", "/api/albums", { json: { title: "Vacation", slug: "visual-test" } });
+  await db.delete(schema.tagJobs).run();
+  const original = await sharp({
+    create: { width: 1600, height: 800, channels: 3, background: "blue" },
+  })
+    .withExif({ IFD0: { Artist: "private-artist" } })
+    .jpeg()
+    .toBuffer();
+  const form = new FormData();
+  form.set("file", new File([original], "IMG_001.jpg", { type: "image/jpeg" }));
+  const photo = await json(await call("POST", "/api/albums/visual-test/photos", { form }));
+  const previous = process.env.OLLAMA_URL;
+  const model = process.env.OLLAMA_IMAGE_MODEL;
+  let body = "";
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      body = await req.text();
+      return Response.json({ response: JSON.stringify({ tags: ["ocean", "unknown-visual-tag"] }) });
+    },
+  });
+  try {
+    process.env.OLLAMA_URL = server.url.origin;
+    process.env.OLLAMA_IMAGE_MODEL = "test-vision";
+    await runTagJob();
+    const { images, prompt, model: selected } = JSON.parse(body);
+    expect(selected).toBe("test-vision");
+    expect(prompt).toContain("Vacation");
+    expect(prompt).toContain("IMG_001.jpg");
+    expect(prompt).not.toContain("private-artist");
+    expect(images).toHaveLength(1);
+    const preview = await sharp(Buffer.from(images[0], "base64")).metadata();
+    expect(preview).toMatchObject({ format: "jpeg", width: 1024, height: 512 });
+    expect(preview.exif).toBeUndefined();
+    expect((await json(await call("GET", "/api/tags/photos/" + photo.id))).tags).toEqual([
+      { tag: "ocean", source: "auto" },
+    ]);
+  } finally {
+    server.stop(true);
+    if (previous === undefined) delete process.env.OLLAMA_URL;
+    else process.env.OLLAMA_URL = previous;
+    if (model === undefined) delete process.env.OLLAMA_IMAGE_MODEL;
+    else process.env.OLLAMA_IMAGE_MODEL = model;
+  }
+});
